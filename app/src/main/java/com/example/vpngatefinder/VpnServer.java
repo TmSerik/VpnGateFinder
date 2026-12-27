@@ -1,9 +1,6 @@
-
 package com.example.vpngatefinder;
 
 public class VpnServer {
-
-    // Esasy maglumatlar
     public String country;
     public String countryCode;
     public String ip;
@@ -11,22 +8,16 @@ public class VpnServer {
     public String protocol;
     public String hostname;
 
-    // Tizlik
     public long speed;
-
-    // Ping maglumatlary
     public long ping;
     public long sourcePing;
     public long localTcpPing = -1;
 
-    // VPN ýagdaýy
+    public boolean localPingChecked = false;
+
     public String vpnStatus = "unknown";
     public String probeReason = "";
-
-    // Konfigurasiýa
     public String configPath = "";
-
-    // Serweriň taryhy maglumatlary
     public String firstSeenAt = "";
     public String lastSeenAt = "";
     public String sourceUpdatedAt = "";
@@ -34,7 +25,6 @@ public class VpnServer {
     public VpnServer(String country, String countryCode,
                      String ip, int port, String protocol,
                      long ping, long speed, String hostname) {
-
         this.country = country;
         this.countryCode = countryCode;
         this.ip = ip;
@@ -66,6 +56,7 @@ public class VpnServer {
 
     public void setLocalTcpPing(long value) {
         this.localTcpPing = value;
+        this.localPingChecked = true;
         this.ping = value;
     }
 }
