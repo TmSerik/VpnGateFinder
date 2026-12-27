@@ -7,6 +7,9 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.content.Intent;
 import android.net.Uri;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.widget.LinearLayout;
@@ -17,9 +20,14 @@ import android.widget.Toast;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends Activity {
 
@@ -60,6 +68,10 @@ public class MainActivity extends Activity {
         refresh.setText("REFRESH SERVERS");
         refresh.setOnClickListener(v -> loadServers());
 
+        Button pingButton = new Button(this);
+        pingButton.setText("PING BARLA");
+        pingButton.setOnClickListener(v -> checkPings());
+
         ListView list = new ListView(this);
         adapter = new ServerAdapter(this, servers);
         list.setAdapter(adapter);
@@ -69,10 +81,99 @@ public class MainActivity extends Activity {
         layout.addView(downloadButton);
         layout.addView(importButton);
         layout.addView(refresh);
+        layout.addView(pingButton);
         layout.addView(list, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
         setContentView(layout);
+    }
+
+    private boolean isVpnActive() {
+        try {
+            ConnectivityManager cm =
+                    (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+
+            for (Network network : cm.getAllNetworks()) {
+                NetworkCapabilities caps =
+                        cm.getNetworkCapabilities(network);
+
+                if (caps != null &&
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private void checkPings() {
+        if (servers.isEmpty()) {
+            Toast.makeText(this, "Ilki CSV import et",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (isVpnActive()) {
+            Toast.makeText(this,
+                    "Ilki VPN-i öçür!",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        status.setText("TCP ping barlanýar...");
+
+        AtomicInteger completed = new AtomicInteger(0);
+        int total = servers.size();
+
+        ExecutorService executor = Executors.newFixedThreadPool(15);
+
+        for (VpnServer server : servers) {
+            executor.execute(() -> {
+                long ping = -1;
+
+                String protocol = server.protocol == null
+                        ? "" : server.protocol.toLowerCase();
+
+                if (!protocol.contains("udp")) {
+                    try {
+                        long start = System.nanoTime();
+
+                        Socket socket = new Socket();
+                        socket.connect(
+                                new InetSocketAddress(server.ip, server.port),
+                                2500);
+
+                        ping = (System.nanoTime() - start) / 1000000;
+                        socket.close();
+
+                    } catch (Exception ignored) {
+                        ping = -1;
+                    }
+                }
+
+                server.ping = ping;
+
+                int count = completed.incrementAndGet();
+
+                runOnUiThread(() -> {
+                    adapter.notifyDataSetChanged();
+                    status.setText("TCP barlag: " + count +
+                            " / " + total);
+                });
+
+                if (count == total) {
+                    runOnUiThread(() -> {
+                        status.setText("TCP barlag tamamlandy: " +
+                                total + " servers");
+                        Toast.makeText(this,
+                                "Ping barlag tamamlandy",
+                                Toast.LENGTH_SHORT).show();
+                    });
+                    executor.shutdown();
+                }
+            });
+        }
     }
 
     private void downloadCsv() {
