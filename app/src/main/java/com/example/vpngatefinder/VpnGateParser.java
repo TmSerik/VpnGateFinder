@@ -2,7 +2,6 @@
 package com.example.vpngatefinder;
 
 import android.util.Base64;
-
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -14,6 +13,7 @@ import java.util.Set;
 
 public class VpnGateParser {
 
+    // OFFICIAL CSV PARSER
     public static List<VpnServer> parse(String data) {
         List<VpnServer> servers = new ArrayList<>();
 
@@ -42,19 +42,17 @@ public class VpnGateParser {
                 String country = p[5].trim();
                 String countryCode = p[6].trim();
 
+                if (ip.isEmpty()) continue;
+
                 long speed = parseNumber(p[4]);
                 long ping = parseNumber(p[3]);
-
-                if (ip.isEmpty()) continue;
 
                 int port = 443;
                 String protocol = "TCP";
 
-                String config = p[14].trim();
-
                 try {
                     byte[] decoded = Base64.decode(
-                            config, Base64.DEFAULT);
+                            p[14].trim(), Base64.DEFAULT);
 
                     String ovpn = new String(
                             decoded, StandardCharsets.UTF_8);
@@ -84,8 +82,7 @@ public class VpnGateParser {
 
                 servers.add(new VpnServer(
                         country, countryCode, ip, port,
-                        protocol, ping, speed, hostname
-                ));
+                        protocol, ping, speed, hostname));
 
             } catch (Exception e) {
                 android.util.Log.e(
@@ -96,6 +93,7 @@ public class VpnGateParser {
         return servers;
     }
 
+    // LARGE VPN GATE POOL JSON PARSER
     public static List<VpnServer> parsePool(String data) {
         List<VpnServer> servers = new ArrayList<>();
         Set<String> seen = new HashSet<>();
@@ -110,12 +108,18 @@ public class VpnGateParser {
 
             if (array == null) return servers;
 
+            String sourceUpdatedAt =
+                    root.optString("source_fetched_at", "");
+
             for (int i = 0; i < array.length(); i++) {
                 try {
                     JSONObject item = array.getJSONObject(i);
 
                     String ip = item.optString("ip", "").trim();
-                    if (ip.isEmpty() || !seen.add(ip)) continue;
+
+                    if (ip.isEmpty() || !seen.add(ip)) {
+                        continue;
+                    }
 
                     String hostname =
                             item.optString("hostname", "");
@@ -126,43 +130,71 @@ public class VpnGateParser {
                     String countryCode =
                             item.optString("country_code", "");
 
-                    long ping = item.optLong("ping_ms", -1);
-                    long speed = item.optLong("speed_bps", 0);
+                    long sourcePing =
+                            item.optLong("ping_ms", -1);
+
+                    long speed =
+                            item.optLong("speed_bps", 0);
 
                     String protocol = "TCP";
-                    int port = 0;
+                    String vpnStatus = "unknown";
+                    String probeReason = "";
 
                     JSONObject vpnProbe =
                             item.optJSONObject("vpn_probe");
 
                     if (vpnProbe != null) {
-                        String p = vpnProbe.optString(
-                                "protocol", "").toUpperCase();
+                        protocol = vpnProbe.optString(
+                                "protocol", "tcp").toUpperCase();
 
-                        if (p.contains("UDP")) {
-                            protocol = "UDP";
-                        } else if (p.contains("TCP")) {
-                            protocol = "TCP";
+                        vpnStatus = vpnProbe.optString(
+                                "status", "unknown");
+
+                    } else {
+                        probeReason = item.optString(
+                                "probe_reason", "");
+                    }
+
+                    if (protocol.contains("UDP")) {
+                        protocol = "UDP";
+                    } else {
+                        protocol = "TCP";
+                    }
+
+                    if (probeReason.isEmpty()) {
+                        probeReason = item.optString(
+                                "probe_reason", "");
+                    }
+
+                    int port = 0;
+
+                    JSONArray targets =
+                            item.optJSONArray("probe_targets");
+
+                    if (targets != null && targets.length() > 0) {
+                        JSONObject target =
+                                targets.optJSONObject(0);
+
+                        if (target != null) {
+                            port = target.optInt("port", 0);
                         }
                     }
 
-                    if (protocol.equals("TCP")) {
-                        JSONArray targets =
-                                item.optJSONArray("probe_targets");
+                    JSONObject config =
+                            item.optJSONObject("config");
 
-                        if (targets != null && targets.length() > 0) {
-                            JSONObject target =
-                                    targets.optJSONObject(0);
+                    String configPath = "";
 
-                            if (target != null) {
-                                port = target.optInt("port", 0);
-                            }
-                        }
+                    if (config != null) {
+                        configPath = config.optString(
+                                "path", "");
                     }
 
-                    if (protocol.equals("UDP") && port == 0) {
-                        port = 0;
-                    }
+                    String firstSeenAt =
+                            item.optString("first_seen_at", "");
+
+                    String lastSeenAt =
+                            item.optString("last_seen_at", "");
 
                     servers.add(new VpnServer(
                             country,
@@ -170,9 +202,15 @@ public class VpnGateParser {
                             ip,
                             port,
                             protocol,
-                            ping,
+                            sourcePing,
                             speed,
-                            hostname
+                            hostname,
+                            vpnStatus,
+                            probeReason,
+                            configPath,
+                            firstSeenAt,
+                            lastSeenAt,
+                            sourceUpdatedAt
                     ));
 
                 } catch (Exception e) {
