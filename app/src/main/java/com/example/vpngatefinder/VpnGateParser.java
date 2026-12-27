@@ -1,3 +1,4 @@
+
 package com.example.vpngatefinder;
 
 import java.util.ArrayList;
@@ -6,30 +7,41 @@ import java.util.List;
 public class VpnGateParser {
 
     public static List<VpnServer> parse(String data) {
-
         List<VpnServer> servers = new ArrayList<>();
 
-        String[] lines = data.split("\n");
+        if (data == null || data.trim().isEmpty()) {
+            return servers;
+        }
+
+        String[] lines = data.replace("\uFEFF", "").split("\\r?\\n");
 
         for (String line : lines) {
+            line = line.trim();
 
-            if (line.startsWith("*") || line.trim().isEmpty()) {
-                continue;
-            }
-
-            String[] parts = line.split(",");
-
-            if (parts.length < 15) {
+            // API başlygyny we boş setirleri geç
+            if (line.isEmpty() || line.startsWith("*")
+                    || line.startsWith("#")) {
                 continue;
             }
 
             try {
-                String ip = parts[1];
-                String country = parts[5];
-                String countryCode = parts[6];
-                long speed = Long.parseLong(parts[2]);
-                long ping = Long.parseLong(parts[3]);
-                String hostname = parts[0];
+                String[] parts = parseCsvLine(line);
+
+                if (parts.length < 15) {
+                    continue;
+                }
+
+                String hostname = parts[0].trim();
+                String ip = parts[1].trim();
+                String country = parts[5].trim();
+                String countryCode = parts[6].trim();
+
+                long score = Long.parseLong(parts[2].trim());
+                long ping = Long.parseLong(parts[3].trim());
+
+                if (ip.isEmpty() || hostname.isEmpty()) {
+                    continue;
+                }
 
                 VpnServer server = new VpnServer(
                     country,
@@ -38,16 +50,54 @@ public class VpnGateParser {
                     443,
                     "TCP",
                     ping,
-                    speed,
+                    score,
                     hostname
                 );
 
                 servers.add(server);
 
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                android.util.Log.e(
+                    "VpnGateParser",
+                    "CSV setiri işlenmedi: " + line,
+                    e
+                );
             }
         }
 
+        android.util.Log.d(
+            "VpnGateParser",
+            "Tapylan serwer sany: " + servers.size()
+        );
+
         return servers;
+    }
+
+    private static String[] parseCsvLine(String line) {
+        List<String> fields = new ArrayList<>();
+        StringBuilder value = new StringBuilder();
+        boolean quoted = false;
+
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+
+            if (c == '"') {
+                if (quoted && i + 1 < line.length()
+                        && line.charAt(i + 1) == '"') {
+                    value.append('"');
+                    i++;
+                } else {
+                    quoted = !quoted;
+                }
+            } else if (c == ',' && !quoted) {
+                fields.add(value.toString());
+                value.setLength(0);
+            } else {
+                value.append(c);
+            }
+        }
+
+        fields.add(value.toString());
+        return fields.toArray(new String[0]);
     }
 }
