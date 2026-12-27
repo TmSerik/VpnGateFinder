@@ -263,4 +263,79 @@ public class VpnGateParser {
         fields.add(current.toString());
         return fields.toArray(new String[0]);
     }
+
+public static int parseConfigPort(String configJson) {
+    try {
+        org.json.JSONObject object =
+                new org.json.JSONObject(configJson);
+
+        String encoded = object.optString(
+                "openvpn_config_base64", "");
+
+        if (encoded.isEmpty()) {
+            encoded = object.optString("config_base64", "");
+        }
+
+        if (encoded.isEmpty()) {
+            return 0;
+        }
+
+        byte[] decoded = android.util.Base64.decode(
+                encoded, android.util.Base64.DEFAULT);
+
+        String config = new String(
+                decoded, java.nio.charset.StandardCharsets.UTF_8);
+
+        java.util.regex.Matcher matcher =
+                java.util.regex.Pattern.compile(
+                        "(?m)^\\s*remote\\s+\\S+\\s+(\\d+)")
+                        .matcher(config);
+
+        if (matcher.find()) {
+            return Integer.parseInt(matcher.group(1));
+        }
+
+    } catch (Exception ignored) {
+    }
+
+    return 0;
+}
+
+public static String parseConfigProtocol(String configJson) {
+    try {
+        org.json.JSONObject object =
+                new org.json.JSONObject(configJson);
+
+        String encoded = object.optString(
+                "openvpn_config_base64", "");
+
+        if (encoded.isEmpty()) {
+            encoded = object.optString("config_base64", "");
+        }
+
+        if (encoded.isEmpty()) {
+            return "UNKNOWN";
+        }
+
+        byte[] decoded = android.util.Base64.decode(
+                encoded, android.util.Base64.DEFAULT);
+
+        String config = new String(
+                decoded, java.nio.charset.StandardCharsets.UTF_8);
+
+        java.util.regex.Matcher matcher =
+                java.util.regex.Pattern.compile(
+                        "(?m)^\\s*proto\\s+(\\S+)")
+                        .matcher(config);
+
+        if (matcher.find()) {
+            return matcher.group(1).toUpperCase(
+                    java.util.Locale.ROOT);
+        }
+
+    } catch (Exception ignored) {
+    }
+
+    return "UNKNOWN";
+}
 }
