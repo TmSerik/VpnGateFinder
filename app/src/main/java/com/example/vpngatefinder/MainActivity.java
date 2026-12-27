@@ -164,6 +164,7 @@ public class MainActivity extends Activity {
 
                 if (count == total) {
                     runOnUiThread(() -> {
+                        adapter.sortByPing();
                         status.setText("TCP barlag tamamlandy: " +
                                 total + " servers");
                         Toast.makeText(this,
