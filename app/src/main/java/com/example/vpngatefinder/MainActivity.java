@@ -3,10 +3,6 @@ package com.example.vpngatefinder;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.content.Intent;
-import android.net.ConnectivityManager;
-import android.net.Network;
-import android.net.NetworkCapabilities;
 import android.graphics.Color;
 import android.content.res.ColorStateList;
 import android.view.View;
@@ -46,15 +42,17 @@ public class MainActivity extends Activity {
     private Spinner statusSpinner;
     private Spinner sortSpinner;
 
+    private ListView listView;
+
     private ServerAdapter adapter;
     private List<VpnServer> servers = new ArrayList<>();
 
     private boolean updatingCountries = false;
+    private boolean pingRunning = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         buildInterface();
     }
 
@@ -62,99 +60,97 @@ public class MainActivity extends Activity {
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(12, 12, 12, 12);
+        root.setPadding(10, 5, 10, 5);
         root.setBackgroundColor(BG);
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
 
         TextView title = new TextView(this);
         title.setText("VPN GATE FINDER");
         title.setTextColor(CYAN);
-        title.setTextSize(24);
+        title.setTextSize(23);
         title.setGravity(Gravity.CENTER);
         title.setTypeface(null, 1);
-        title.setPadding(5, 15, 5, 15);
-        content.addView(title);
+        title.setPadding(5, 8, 5, 8);
+        root.addView(title);
 
         info = new TextView(this);
         info.setText("VPN Gate Finder");
         info.setTextColor(WHITE);
-        info.setTextSize(13);
-        info.setPadding(5, 5, 5, 10);
-        content.addView(info);
+        info.setTextSize(12);
+        info.setPadding(5, 2, 5, 5);
+        root.addView(info);
 
-        Button loadButton = makeButton("VPN GATE SANAWYNY AL");
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+
+        Button loadButton = makeButton("SANAWY AL");
         loadButton.setOnClickListener(v -> loadPoolServers());
-        content.addView(loadButton);
 
-        Button pingButton = makeButton("HAKYKY PING WE TCP BARLA");
+        Button pingButton = makeButton("PING BARLA");
         pingButton.setOnClickListener(v -> checkPings());
-        content.addView(pingButton);
 
-        Button clearButton = makeButton("ÄHLI FILTRLERI ARASSALA");
+        Button clearButton = makeButton("ARASSALA");
         clearButton.setOnClickListener(v -> clearAllFilters());
-        content.addView(clearButton);
+
+        buttons.addView(loadButton,
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        buttons.addView(pingButton,
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        buttons.addView(clearButton,
+                new LinearLayout.LayoutParams(0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        root.addView(buttons);
 
         searchBox = new EditText(this);
         searchBox.setSingleLine(true);
+        searchBox.setTextSize(14);
         searchBox.setHint("IP, ýurt ýa-da hostname gözle...");
         searchBox.setHintTextColor(Color.GRAY);
         searchBox.setTextColor(WHITE);
-        searchBox.setTextSize(14);
-        searchBox.setPadding(12, 8, 12, 8);
+        searchBox.setPadding(10, 4, 10, 4);
         searchBox.setBackgroundTintList(
                 ColorStateList.valueOf(CYAN));
 
-        content.addView(searchBox);
+        root.addView(searchBox,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout filters = new LinearLayout(this);
+        filters.setOrientation(LinearLayout.HORIZONTAL);
 
         countrySpinner = new Spinner(this);
         protocolSpinner = new Spinner(this);
         statusSpinner = new Spinner(this);
         sortSpinner = new Spinner(this);
 
-        addLabel(content, "ÝURT BOÝUNÇA FILTR");
-        content.addView(countrySpinner);
+        addSpinner(filters, countrySpinner);
+        addSpinner(filters, protocolSpinner);
+        addSpinner(filters, statusSpinner);
+        addSpinner(filters, sortSpinner);
 
-        addLabel(content, "PROTOKOL");
-        content.addView(protocolSpinner);
+        root.addView(filters);
 
-        addLabel(content, "VPN STATUS");
-        content.addView(statusSpinner);
+        setSpinnerItems(protocolSpinner, new String[]{
+                "ALL", "TCP", "UDP"
+        });
 
-        addLabel(content, "SORTLAMA");
-        content.addView(sortSpinner);
+        setSpinnerItems(statusSpinner, new String[]{
+                "ALL STATUS", "VERIFIED", "FAILED", "UNKNOWN"
+        });
 
-        String[] protocols = {
-                "ALL PROTOCOLS",
-                "TCP",
-                "UDP"
-        };
-
-        String[] statuses = {
-                "ALL STATUS",
-                "VERIFIED",
-                "FAILED",
-                "UNKNOWN"
-        };
-
-        String[] sorts = {
-                "DEFAULT ORDER",
-                "COUNTRY A-Z",
-                "COUNTRY CODE",
-                "LOWEST PING",
-                "HIGHEST SPEED"
-        };
-
-        setSpinnerItems(protocolSpinner, protocols);
-        setSpinnerItems(statusSpinner, statuses);
-        setSpinnerItems(sortSpinner, sorts);
+        setSpinnerItems(sortSpinner, new String[]{
+                "DEFAULT", "COUNTRY A-Z",
+                "COUNTRY CODE", "LOW PING", "HIGH SPEED"
+        });
 
         adapter = new ServerAdapter(this, servers);
-        ListView listView = new ListView(this);
+
+        listView = new ListView(this);
         listView.setBackgroundColor(BG);
         listView.setDivider(
                 new android.graphics.drawable.ColorDrawable(
@@ -162,25 +158,18 @@ public class MainActivity extends Activity {
         listView.setDividerHeight(1);
         listView.setAdapter(adapter);
 
-        LinearLayout.LayoutParams listParams =
+        // Sanaw ekranyň galan ähli ýerini eýeleýär.
+        root.addView(listView,
                 new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-
-        content.addView(listView, listParams);
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        0, 1));
 
         status = new TextView(this);
         status.setText("Taýýar");
         status.setTextColor(CYAN);
-        status.setTextSize(13);
-        status.setPadding(5, 10, 5, 10);
-        content.addView(status);
-
-        scroll.addView(content);
-
-        root.addView(scroll,
-                new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        0, 1));
+        status.setTextSize(12);
+        status.setPadding(5, 5, 5, 5);
+        root.addView(status);
 
         setContentView(root);
 
@@ -188,63 +177,75 @@ public class MainActivity extends Activity {
         updateCountrySpinner();
     }
 
-    private void addLabel(LinearLayout parent, String text) {
-        TextView label = new TextView(this);
-        label.setText(text);
-        label.setTextColor(CYAN);
-        label.setTextSize(12);
-        label.setPadding(5, 10, 5, 3);
-        parent.addView(label);
+    private void addSpinner(
+            LinearLayout parent, Spinner spinner) {
+
+        parent.addView(spinner,
+                new LinearLayout.LayoutParams(
+                        0,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        1));
     }
 
     private Button makeButton(String text) {
+
         Button button = new Button(this);
         button.setText(text);
         button.setTextColor(WHITE);
-        button.setTextSize(13);
+        button.setTextSize(11);
         button.setAllCaps(false);
+        button.setPadding(2, 2, 2, 2);
         button.setBackgroundTintList(
                 ColorStateList.valueOf(PANEL));
+
         return button;
     }
 
     private void setSpinnerItems(
             Spinner spinner, String[] values) {
 
-        ArrayAdapter<String> a = new ArrayAdapter<String>(
-                this,
-                android.R.layout.simple_spinner_item,
-                values) {
+        ArrayAdapter<String> a =
+                new ArrayAdapter<String>(
+                        this,
+                        android.R.layout.simple_spinner_item,
+                        values) {
 
-            @Override
-            public View getView(
-                    int position, View convertView,
-                    ViewGroup parent) {
+                    @Override
+                    public View getView(
+                            int position,
+                            View convertView,
+                            ViewGroup parent) {
 
-                TextView text = (TextView) super.getView(
-                        position, convertView, parent);
+                        TextView text = (TextView)
+                                super.getView(
+                                        position,
+                                        convertView,
+                                        parent);
 
-                text.setTextColor(WHITE);
-                text.setTextSize(13);
-                text.setPadding(8, 8, 8, 8);
-                return text;
-            }
+                        text.setTextColor(WHITE);
+                        text.setTextSize(11);
+                        return text;
+                    }
 
-            @Override
-            public View getDropDownView(
-                    int position, View convertView,
-                    ViewGroup parent) {
+                    @Override
+                    public View getDropDownView(
+                            int position,
+                            View convertView,
+                            ViewGroup parent) {
 
-                TextView text = (TextView) super.getDropDownView(
-                        position, convertView, parent);
+                        TextView text = (TextView)
+                                super.getDropDownView(
+                                        position,
+                                        convertView,
+                                        parent);
 
-                text.setTextColor(WHITE);
-                text.setBackgroundColor(PANEL);
-                text.setTextSize(13);
-                text.setPadding(12, 12, 12, 12);
-                return text;
-            }
-        };
+                        text.setTextColor(WHITE);
+                        text.setBackgroundColor(PANEL);
+                        text.setTextSize(13);
+                        text.setPadding(12, 12, 12, 12);
+                        return text;
+                    }
+                };
 
         a.setDropDownViewResource(
                 android.R.layout.simple_spinner_dropdown_item);
@@ -258,10 +259,13 @@ public class MainActivity extends Activity {
 
         countrySpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
+
                     @Override
                     public void onItemSelected(
                             AdapterView<?> parent,
-                            View view, int position, long id) {
+                            View view,
+                            int position,
+                            long id) {
 
                         if (updatingCountries) return;
 
@@ -281,10 +285,13 @@ public class MainActivity extends Activity {
 
         protocolSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
+
                     @Override
                     public void onItemSelected(
                             AdapterView<?> parent,
-                            View view, int position, long id) {
+                            View view,
+                            int position,
+                            long id) {
 
                         adapter.filterProtocol(
                                 position == 0 ? "" :
@@ -299,10 +306,13 @@ public class MainActivity extends Activity {
 
         statusSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
+
                     @Override
                     public void onItemSelected(
                             AdapterView<?> parent,
-                            View view, int position, long id) {
+                            View view,
+                            int position,
+                            long id) {
 
                         String[] values = {
                                 "", "verified", "failed", "unknown"
@@ -319,10 +329,13 @@ public class MainActivity extends Activity {
 
         sortSpinner.setOnItemSelectedListener(
                 new AdapterView.OnItemSelectedListener() {
+
                     @Override
                     public void onItemSelected(
                             AdapterView<?> parent,
-                            View view, int position, long id) {
+                            View view,
+                            int position,
+                            long id) {
 
                         switch (position) {
                             case 0:
@@ -350,6 +363,7 @@ public class MainActivity extends Activity {
                 });
 
         searchBox.addTextChangedListener(new TextWatcher() {
+
             @Override
             public void beforeTextChanged(
                     CharSequence s, int start,
@@ -397,34 +411,46 @@ public class MainActivity extends Activity {
 
         updatingCountries = true;
 
-        ArrayAdapter<String> a = new ArrayAdapter<String>(
-                this,
-                android.R.layout.simple_spinner_item,
-                countries) {
+        ArrayAdapter<String> a =
+                new ArrayAdapter<String>(
+                        this,
+                        android.R.layout.simple_spinner_item,
+                        countries) {
 
-            @Override
-            public View getView(
-                    int position, View convertView,
-                    ViewGroup parent) {
+                    @Override
+                    public View getView(
+                            int position,
+                            View convertView,
+                            ViewGroup parent) {
 
-                TextView t = (TextView) super.getView(
-                        position, convertView, parent);
-                t.setTextColor(WHITE);
-                return t;
-            }
+                        TextView t = (TextView)
+                                super.getView(
+                                        position,
+                                        convertView,
+                                        parent);
 
-            @Override
-            public View getDropDownView(
-                    int position, View convertView,
-                    ViewGroup parent) {
+                        t.setTextColor(WHITE);
+                        t.setTextSize(11);
+                        return t;
+                    }
 
-                TextView t = (TextView) super.getDropDownView(
-                        position, convertView, parent);
-                t.setTextColor(WHITE);
-                t.setBackgroundColor(PANEL);
-                return t;
-            }
-        };
+                    @Override
+                    public View getDropDownView(
+                            int position,
+                            View convertView,
+                            ViewGroup parent) {
+
+                        TextView t = (TextView)
+                                super.getDropDownView(
+                                        position,
+                                        convertView,
+                                        parent);
+
+                        t.setTextColor(WHITE);
+                        t.setBackgroundColor(PANEL);
+                        return t;
+                    }
+                };
 
         a.setDropDownViewResource(
                 android.R.layout.simple_spinner_dropdown_item);
@@ -455,12 +481,18 @@ public class MainActivity extends Activity {
 
     private void loadPoolServers() {
 
+        if (pingRunning) {
+            status.setText("Ilki ping barlagynyň tamamlanmagyna garaş");
+            return;
+        }
+
         status.setText("VPN Gate sanawy ýüklenýär...");
 
         ExecutorService executor =
                 Executors.newSingleThreadExecutor();
 
         executor.execute(() -> {
+
             try {
                 String data =
                         VpnGateApi.downloadPoolServers();
@@ -469,13 +501,15 @@ public class MainActivity extends Activity {
                         VpnGateParser.parsePool(data);
 
                 runOnUiThread(() -> {
+
                     servers = result;
                     adapter.setServers(servers);
+
                     updateCountrySpinner();
 
                     info.setText(
                             "Serwer sany: " + servers.size()
-                                    + "\nÇeşme: VPN Gate Pool"
+                                    + " | VPN Gate Pool"
                                     + "\nTäzelenen: "
                                     + new SimpleDateFormat(
                                     "dd.MM.yyyy HH:mm:ss",
@@ -483,16 +517,17 @@ public class MainActivity extends Activity {
                                     .format(new Date()));
 
                     status.setText(
-                            "Sanaw alyndy: " + servers.size()
-                                    + " serwer");
+                            "Sanaw alyndy: " + servers.size());
 
                     enrichUdpPorts(servers);
                 });
 
             } catch (Exception e) {
+
                 runOnUiThread(() ->
                         status.setText(
                                 "Ýalňyşlyk: " + e.getMessage()));
+
             } finally {
                 executor.shutdown();
             }
@@ -504,6 +539,7 @@ public class MainActivity extends Activity {
         List<VpnServer> udpServers = new ArrayList<>();
 
         for (VpnServer server : list) {
+
             if (server.protocol != null
                     && server.protocol.toLowerCase(Locale.ROOT)
                     .startsWith("udp")
@@ -547,6 +583,7 @@ public class MainActivity extends Activity {
                     }
 
                     if (protocol != null) {
+
                         String p = protocol.toUpperCase(
                                 Locale.ROOT);
 
@@ -563,18 +600,17 @@ public class MainActivity extends Activity {
                 int count = completed.incrementAndGet();
 
                 runOnUiThread(() -> {
+
                     adapter.notifyDataSetChanged();
 
                     status.setText(
-                            "UDP port gözlenýär: "
+                            "UDP port gözlegi: "
                                     + count + " / "
                                     + udpServers.size());
 
                     if (count == udpServers.size()) {
                         status.setText(
-                                "UDP port gözlegi tamamlandy: "
-                                        + count + " / "
-                                        + udpServers.size());
+                                "UDP port gözlegi tamamlandy");
                     }
                 });
             });
@@ -590,6 +626,16 @@ public class MainActivity extends Activity {
             return;
         }
 
+        if (pingRunning) {
+            status.setText("Ping barlagy eýýäm dowam edýär");
+            return;
+        }
+
+        pingRunning = true;
+
+        final List<VpnServer> checkingServers =
+                new ArrayList<>(servers);
+
         status.setText("Ýerli TCP ping barlanýar...");
 
         AtomicInteger completed = new AtomicInteger(0);
@@ -597,56 +643,61 @@ public class MainActivity extends Activity {
         ExecutorService executor =
                 Executors.newFixedThreadPool(15);
 
-        for (VpnServer server : servers) {
+        for (VpnServer server : checkingServers) {
 
             executor.execute(() -> {
 
-                if (server.protocol != null
-                        && server.protocol.toUpperCase(
-                        Locale.ROOT).startsWith("UDP")) {
+                boolean isUdp =
+                        server.protocol != null
+                                && server.protocol.toUpperCase(
+                                Locale.ROOT).startsWith("UDP");
 
-                    int count = completed.incrementAndGet();
+                if (!isUdp) {
 
-                    runOnUiThread(() -> {
-                        status.setText(
-                                "TCP barlag: " + count
-                                        + " / " + servers.size());
-                    });
+                    long ping = -1;
 
-                    return;
+                    try {
+                        long start =
+                                System.currentTimeMillis();
+
+                        Socket socket = new Socket();
+
+                        socket.connect(
+                                new InetSocketAddress(
+                                        server.ip,
+                                        server.port),
+                                2500);
+
+                        ping = System.currentTimeMillis() - start;
+                        socket.close();
+
+                    } catch (Exception ignored) {
+                    }
+
+                    server.setLocalTcpPing(ping);
                 }
-
-                long ping = -1;
-
-                try {
-                    long start = System.currentTimeMillis();
-
-                    Socket socket = new Socket();
-                    socket.connect(
-                            new InetSocketAddress(
-                                    server.ip, server.port),
-                            2500);
-
-                    ping = System.currentTimeMillis() - start;
-                    socket.close();
-
-                } catch (Exception ignored) {
-                }
-
-                server.setLocalTcpPing(ping);
 
                 int count = completed.incrementAndGet();
 
                 runOnUiThread(() -> {
+
                     adapter.notifyDataSetChanged();
 
                     status.setText(
-                            "TCP barlag: " + count
-                                    + " / " + servers.size());
+                            "Ping barlagy: "
+                                    + count + " / "
+                                    + checkingServers.size());
 
-                    if (count == servers.size()) {
+                    if (count == checkingServers.size()) {
+
+                        // Barlag gutaranda iň pes ping ýokarda.
+                        adapter.sortByPing();
+
+                        pingRunning = false;
+
                         status.setText(
-                                "TCP ping barlagy tamamlandy");
+                                "Tamamlandy! Iň pes pingli "
+                                        + "serwerler ýokarda.");
                     }
                 });
             });
