@@ -209,6 +209,9 @@ public class MainActivity extends Activity {
                     int position, long id) {
 
                 switch (position) {
+                    case 0:
+                        adapter.sortByDefault();
+                        break;
                     case 1:
                         adapter.sortByCountry();
                         break;
