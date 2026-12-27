@@ -1,42 +1,59 @@
+
 package com.example.vpngatefinder;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.ArrayList;
-import java.util.List;
+import java.nio.charset.StandardCharsets;
 
 public class VpnGateApi {
 
     private static final String API_URL =
         "https://www.vpngate.net/api/iphone/";
 
-    public static String downloadServers() throws Exception {
+    private static final String POOL_URL =
+        "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/pool/servers.json";
 
-        URL url = new URL(API_URL);
+    public static String downloadServers() throws Exception {
+        return download(API_URL);
+    }
+
+    public static String downloadPoolServers() throws Exception {
+        return download(POOL_URL);
+    }
+
+    private static String download(String address) throws Exception {
+
+        URL url = new URL(address);
 
         HttpURLConnection connection =
-            (HttpURLConnection) url.openConnection();
+                (HttpURLConnection) url.openConnection();
 
         connection.setRequestMethod("GET");
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(15000);
+        connection.setConnectTimeout(20000);
+        connection.setReadTimeout(30000);
+        connection.setRequestProperty(
+                "User-Agent", "VPNGateFinder/1.0");
 
-        BufferedReader reader = new BufferedReader(
-            new InputStreamReader(connection.getInputStream())
-        );
+        try {
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(
+                            connection.getInputStream(),
+                            StandardCharsets.UTF_8));
 
-        StringBuilder result = new StringBuilder();
-        String line;
+            StringBuilder result = new StringBuilder();
+            String line;
 
-        while ((line = reader.readLine()) != null) {
-            result.append(line).append("\n");
+            while ((line = reader.readLine()) != null) {
+                result.append(line).append("\n");
+            }
+
+            reader.close();
+            return result.toString();
+
+        } finally {
+            connection.disconnect();
         }
-
-        reader.close();
-        connection.disconnect();
-
-        return result.toString();
     }
 }
