@@ -3,6 +3,7 @@ package com.example.vpngatefinder;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -26,6 +27,10 @@ public class ServerAdapter extends BaseAdapter {
     private String statusFilter = "";
     private String searchQuery = "";
     private String sortMode = "default";
+
+    private final int BG = Color.rgb(28, 28, 40);
+    private final int WHITE = Color.WHITE;
+    private final int CYAN = Color.CYAN;
 
     public ServerAdapter(Context context, List<VpnServer> servers) {
         this.context = context;
@@ -68,6 +73,11 @@ public class ServerAdapter extends BaseAdapter {
         applyFilters();
     }
 
+    public void sortByDefault() {
+        sortMode = "default";
+        applyFilters();
+    }
+
     public void sortByCountry() {
         sortMode = "country";
         applyFilters();
@@ -93,20 +103,26 @@ public class ServerAdapter extends BaseAdapter {
 
         for (VpnServer server : allServers) {
 
+            String country = server.country == null ? "" : server.country;
+            String code = server.countryCode == null ? "" : server.countryCode;
+            String protocol = server.protocol == null ? "" : server.protocol;
+            String vpnStatus = server.vpnStatus == null
+                    ? "unknown" : server.vpnStatus;
+
             if (!countryFilter.isEmpty()
-                    && !server.country.toLowerCase(Locale.ROOT)
+                    && !country.toLowerCase(Locale.ROOT)
                     .contains(countryFilter.toLowerCase(Locale.ROOT))
-                    && !server.countryCode.equalsIgnoreCase(countryFilter)) {
+                    && !code.equalsIgnoreCase(countryFilter)) {
                 continue;
             }
 
             if (!protocolFilter.isEmpty()
-                    && !server.protocol.equalsIgnoreCase(protocolFilter)) {
+                    && !protocol.equalsIgnoreCase(protocolFilter)) {
                 continue;
             }
 
             if (!statusFilter.isEmpty()
-                    && !server.vpnStatus.equalsIgnoreCase(statusFilter)) {
+                    && !vpnStatus.equalsIgnoreCase(statusFilter)) {
                 continue;
             }
 
@@ -114,17 +130,12 @@ public class ServerAdapter extends BaseAdapter {
 
             if (!query.isEmpty()) {
                 String data = (
-                        server.country + " " +
-                        server.countryCode + " " +
-                        server.ip + " " +
-                        server.hostname + " " +
-                        server.port + " " +
-                        server.protocol
+                        country + " " + code + " " +
+                        server.ip + " " + server.hostname + " " +
+                        server.port + " " + protocol
                 ).toLowerCase(Locale.ROOT);
 
-                if (!data.contains(query)) {
-                    continue;
-                }
+                if (!data.contains(query)) continue;
             }
 
             visibleServers.add(server);
@@ -132,11 +143,11 @@ public class ServerAdapter extends BaseAdapter {
 
         if (sortMode.equals("country")) {
             Collections.sort(visibleServers,
-                    (a, b) -> a.country.compareToIgnoreCase(b.country));
+                    (a, b) -> safe(a.country).compareToIgnoreCase(safe(b.country)));
 
         } else if (sortMode.equals("code")) {
             Collections.sort(visibleServers,
-                    (a, b) -> a.countryCode.compareToIgnoreCase(b.countryCode));
+                    (a, b) -> safe(a.countryCode).compareToIgnoreCase(safe(b.countryCode)));
 
         } else if (sortMode.equals("ping")) {
             Collections.sort(visibleServers, (a, b) -> {
@@ -160,6 +171,10 @@ public class ServerAdapter extends BaseAdapter {
         notifyDataSetChanged();
     }
 
+    private String safe(String value) {
+        return value == null ? "" : value;
+    }
+
     @Override
     public int getCount() {
         return visibleServers.size();
@@ -175,6 +190,21 @@ public class ServerAdapter extends BaseAdapter {
         return position;
     }
 
+    private TextView makeText(String value, int size, int color,
+                              boolean bold) {
+        TextView text = new TextView(context);
+        text.setText(value);
+        text.setTextSize(size);
+        text.setTextColor(color);
+        text.setPadding(0, 3, 0, 3);
+
+        if (bold) {
+            text.setTypeface(null, Typeface.BOLD);
+        }
+
+        return text;
+    }
+
     @Override
     public View getView(int position, View convertView,
                         ViewGroup parent) {
@@ -183,39 +213,84 @@ public class ServerAdapter extends BaseAdapter {
 
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(20, 14, 20, 14);
-        layout.setBackgroundColor(Color.rgb(245, 247, 250));
+        layout.setPadding(16, 14, 16, 14);
+        layout.setBackgroundColor(BG);
 
-        TextView title = new TextView(context);
-        title.setText(server.country + " (" + server.countryCode + ")");
-        title.setTextColor(Color.BLACK);
-        title.setTextSize(17);
-        title.setTypeface(null, 1);
+        TextView title = makeText(
+                safe(server.country) + " (" +
+                safe(server.countryCode) + ")",
+                17, WHITE, true);
 
-        TextView details = new TextView(context);
-        details.setText(
-                "IP: " + server.ip +
-                "\nPort: " + (server.port > 0 ? server.port : "Unknown") +
-                "\nProtocol: " + server.protocol +
-                "\nLocal TCP Ping: " +
-                (server.localPingChecked
-                        ? (server.localTcpPing >= 0
-                        ? server.localTcpPing + " ms" : "Failed")
-                        : "Not checked") +
-                "\nSource Ping: " +
+        TextView ip = makeText(
+                "IP: " + safe(server.ip),
+                15, CYAN, true);
+
+        TextView connection = makeText(
+                "Port: " +
+                (server.port > 0 ? server.port : "Unknown") +
+                "    Protocol: " + safe(server.protocol),
+                14, WHITE, false);
+
+        String localPing;
+
+        if (!server.localPingChecked) {
+            localPing = "Not checked";
+        } else if (server.localTcpPing < 0) {
+            localPing = "Failed";
+        } else {
+            localPing = server.localTcpPing + " ms";
+        }
+
+        TextView ping = makeText(
+                "Local TCP Ping: " + localPing,
+                14, Color.YELLOW, true);
+
+        TextView source = makeText(
+                "Source Ping: " +
                 (server.sourcePing >= 0
-                        ? server.sourcePing + " ms" : "Unknown") +
-                "\nSpeed: " +
-                String.format(Locale.US, "%.2f Mbps",
-                        server.speed / 1000000.0) +
-                "\nVPN Status: " + server.vpnStatus.toUpperCase(Locale.ROOT)
-        );
+                        ? server.sourcePing + " ms" : "Unknown"),
+                13, Color.LTGRAY, false);
 
-        details.setTextColor(Color.DKGRAY);
-        details.setTextSize(14);
+        TextView speed = makeText(
+                String.format(Locale.US,
+                        "Speed: %.2f Mbps",
+                        server.speed / 1000000.0),
+                14, Color.GREEN, false);
+
+        String vpnStatus = safe(server.vpnStatus)
+                .toUpperCase(Locale.ROOT);
+
+        int statusColor;
+
+        if (vpnStatus.equals("VERIFIED")) {
+            statusColor = Color.GREEN;
+        } else if (vpnStatus.equals("FAILED")) {
+            statusColor = Color.RED;
+        } else {
+            statusColor = Color.YELLOW;
+        }
+
+        TextView vpn = makeText(
+                "VPN Status: " + vpnStatus,
+                14, statusColor, true);
 
         layout.addView(title);
-        layout.addView(details);
+        layout.addView(ip);
+        layout.addView(connection);
+        layout.addView(ping);
+        layout.addView(source);
+        layout.addView(speed);
+        layout.addView(vpn);
+
+        View divider = new View(context);
+        divider.setBackgroundColor(Color.DKGRAY);
+
+        LinearLayout.LayoutParams params =
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, 1);
+
+        params.topMargin = 10;
+        layout.addView(divider, params);
 
         return layout;
     }
