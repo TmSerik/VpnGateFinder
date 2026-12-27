@@ -18,17 +18,14 @@ import java.util.Locale;
 public class ServerAdapter extends BaseAdapter {
 
     private Context context;
-
-    // Asyl sanaw
     private List<VpnServer> allServers;
-
-    // Ekranda görkezilýän sanaw
     private List<VpnServer> visibleServers;
 
     private String countryFilter = "";
-    private String protocolFilter = "ALL";
+    private String protocolFilter = "";
+    private String statusFilter = "";
     private String searchQuery = "";
-    private String sortMode = "NONE";
+    private String sortMode = "default";
 
     public ServerAdapter(Context context, List<VpnServer> servers) {
         this.context = context;
@@ -36,62 +33,58 @@ public class ServerAdapter extends BaseAdapter {
         this.visibleServers = new ArrayList<>(servers);
     }
 
-    // Täze sanawy kabul etmek
     public void setServers(List<VpnServer> servers) {
         allServers.clear();
         allServers.addAll(servers);
         applyFilters();
     }
 
-    // Ýurt boýunça filtr
-    public void filterCountry(String country) {
-        countryFilter = country == null ? "" : country.trim();
+    public void filterCountry(String value) {
+        countryFilter = value == null ? "" : value;
         applyFilters();
     }
 
-    // TCP / UDP filtr
-    public void filterProtocol(String protocol) {
-        protocolFilter = protocol == null
-                ? "ALL" : protocol.toUpperCase(Locale.ROOT);
+    public void filterProtocol(String value) {
+        protocolFilter = value == null ? "" : value;
         applyFilters();
     }
 
-    // IP, port, ýurt we hostname gözlegi
-    public void search(String query) {
-        searchQuery = query == null ? "" : query.trim();
+    public void filterVpnStatus(String value) {
+        statusFilter = value == null ? "" : value;
         applyFilters();
     }
 
-    // Ähli filtrleri aýyrmak
+    public void search(String value) {
+        searchQuery = value == null ? "" : value;
+        applyFilters();
+    }
+
     public void clearFilters() {
         countryFilter = "";
-        protocolFilter = "ALL";
+        protocolFilter = "";
+        statusFilter = "";
         searchQuery = "";
-        sortMode = "NONE";
+        sortMode = "default";
         applyFilters();
     }
 
-    // Ýurt boýunça A-Z
     public void sortByCountry() {
-        sortMode = "COUNTRY";
+        sortMode = "country";
         applyFilters();
     }
 
-    // Ýurt kody boýunça
     public void sortByCountryCode() {
-        sortMode = "CODE";
+        sortMode = "code";
         applyFilters();
     }
 
-    // Ping boýunça
     public void sortByPing() {
-        sortMode = "PING";
+        sortMode = "ping";
         applyFilters();
     }
 
-    // Tizlik boýunça
     public void sortBySpeed() {
-        sortMode = "SPEED";
+        sortMode = "speed";
         applyFilters();
     }
 
@@ -100,71 +93,57 @@ public class ServerAdapter extends BaseAdapter {
 
         for (VpnServer server : allServers) {
 
-            String country = server.country == null
-                    ? "" : server.country;
-
-            String code = server.countryCode == null
-                    ? "" : server.countryCode;
-
-            String protocol = server.protocol == null
-                    ? "" : server.protocol.toUpperCase(Locale.ROOT);
-
-            String ip = server.ip == null ? "" : server.ip;
-            String hostname = server.hostname == null
-                    ? "" : server.hostname;
-
-            String port = String.valueOf(server.port);
-
-            // Ýurt filtr
-            if (!countryFilter.isEmpty()) {
-                if (!country.toLowerCase(Locale.ROOT)
-                        .contains(countryFilter.toLowerCase(Locale.ROOT))
-                        && !code.toLowerCase(Locale.ROOT)
-                        .contains(countryFilter.toLowerCase(Locale.ROOT))) {
-                    continue;
-                }
+            if (!countryFilter.isEmpty()
+                    && !server.country.toLowerCase(Locale.ROOT)
+                    .contains(countryFilter.toLowerCase(Locale.ROOT))
+                    && !server.countryCode.equalsIgnoreCase(countryFilter)) {
+                continue;
             }
 
-            // TCP / UDP filtr
-            if (!protocolFilter.equals("ALL")) {
-                if (!protocol.contains(protocolFilter)) {
-                    continue;
-                }
+            if (!protocolFilter.isEmpty()
+                    && !server.protocol.equalsIgnoreCase(protocolFilter)) {
+                continue;
             }
 
-            // Gözleg
-            if (!searchQuery.isEmpty()) {
-                String q = searchQuery.toLowerCase(Locale.ROOT);
+            if (!statusFilter.isEmpty()
+                    && !server.vpnStatus.equalsIgnoreCase(statusFilter)) {
+                continue;
+            }
 
-                boolean found =
-                        country.toLowerCase(Locale.ROOT).contains(q)
-                        || code.toLowerCase(Locale.ROOT).contains(q)
-                        || ip.toLowerCase(Locale.ROOT).contains(q)
-                        || hostname.toLowerCase(Locale.ROOT).contains(q)
-                        || port.contains(q)
-                        || protocol.toLowerCase(Locale.ROOT).contains(q);
+            String query = searchQuery.toLowerCase(Locale.ROOT);
 
-                if (!found) continue;
+            if (!query.isEmpty()) {
+                String data = (
+                        server.country + " " +
+                        server.countryCode + " " +
+                        server.ip + " " +
+                        server.hostname + " " +
+                        server.port + " " +
+                        server.protocol
+                ).toLowerCase(Locale.ROOT);
+
+                if (!data.contains(query)) {
+                    continue;
+                }
             }
 
             visibleServers.add(server);
         }
 
-        // Sort
-        if (sortMode.equals("COUNTRY")) {
+        if (sortMode.equals("country")) {
             Collections.sort(visibleServers,
-                    (a, b) -> safe(a.country).compareToIgnoreCase(
-                            safe(b.country)));
+                    (a, b) -> a.country.compareToIgnoreCase(b.country));
 
-        } else if (sortMode.equals("CODE")) {
+        } else if (sortMode.equals("code")) {
             Collections.sort(visibleServers,
-                    (a, b) -> safe(a.countryCode).compareToIgnoreCase(
-                            safe(b.countryCode)));
+                    (a, b) -> a.countryCode.compareToIgnoreCase(b.countryCode));
 
-        } else if (sortMode.equals("PING")) {
+        } else if (sortMode.equals("ping")) {
             Collections.sort(visibleServers, (a, b) -> {
-                long pingA = a.ping >= 0 ? a.ping : a.sourcePing;
-                long pingB = b.ping >= 0 ? b.ping : b.sourcePing;
+                long pingA = a.localPingChecked
+                        ? a.localTcpPing : a.sourcePing;
+                long pingB = b.localPingChecked
+                        ? b.localTcpPing : b.sourcePing;
 
                 if (pingA < 0 && pingB < 0) return 0;
                 if (pingA < 0) return 1;
@@ -173,16 +152,12 @@ public class ServerAdapter extends BaseAdapter {
                 return Long.compare(pingA, pingB);
             });
 
-        } else if (sortMode.equals("SPEED")) {
+        } else if (sortMode.equals("speed")) {
             Collections.sort(visibleServers,
                     (a, b) -> Long.compare(b.speed, a.speed));
         }
 
         notifyDataSetChanged();
-    }
-
-    private String safe(String value) {
-        return value == null ? "" : value;
     }
 
     @Override
@@ -191,7 +166,7 @@ public class ServerAdapter extends BaseAdapter {
     }
 
     @Override
-    public Object getItem(int position) {
+    public VpnServer getItem(int position) {
         return visibleServers.get(position);
     }
 
@@ -204,59 +179,42 @@ public class ServerAdapter extends BaseAdapter {
     public View getView(int position, View convertView,
                         ViewGroup parent) {
 
-        VpnServer server = visibleServers.get(position);
+        VpnServer server = getItem(position);
 
         LinearLayout layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(20, 16, 20, 16);
-        layout.setBackgroundColor(Color.rgb(35, 35, 48));
+        layout.setPadding(20, 14, 20, 14);
+        layout.setBackgroundColor(Color.rgb(245, 247, 250));
 
-        TextView country = new TextView(context);
-        country.setText(
-                safe(server.country) + " (" +
-                safe(server.countryCode) + ")");
-
-        country.setTextColor(Color.WHITE);
-        country.setTextSize(18);
+        TextView title = new TextView(context);
+        title.setText(server.country + " (" + server.countryCode + ")");
+        title.setTextColor(Color.BLACK);
+        title.setTextSize(17);
+        title.setTypeface(null, 1);
 
         TextView details = new TextView(context);
-
-        String portText = server.port > 0
-                ? String.valueOf(server.port) : "Unknown";
-
-        String protocol = safe(server.protocol).toUpperCase(
-                Locale.ROOT);
-
-        String localPing = server.localTcpPing >= 0
-                ? server.localTcpPing + " ms"
-                : "Not measured";
-
-        String sourcePing = server.sourcePing >= 0
-                ? server.sourcePing + " ms"
-                : "Unknown";
-
-        String vpnStatus = safe(server.vpnStatus);
-
-        String speedText = server.speed > 0
-                ? String.format(Locale.US, "%.2f Mbps",
-                        server.speed / 1000000.0)
-                : "Unknown";
-
         details.setText(
-                "IP: " + safe(server.ip) +
-                "\nPort: " + portText +
-                "\nProtocol: " + protocol +
+                "IP: " + server.ip +
+                "\nPort: " + (server.port > 0 ? server.port : "Unknown") +
+                "\nProtocol: " + server.protocol +
                 "\nLocal TCP Ping: " +
-                (protocol.equals("UDP") ? "N/A (UDP)" : localPing) +
-                "\nSource Ping: " + sourcePing +
-                "\nSpeed: " + speedText +
-                "\nVPN Status: " + vpnStatus
+                (server.localPingChecked
+                        ? (server.localTcpPing >= 0
+                        ? server.localTcpPing + " ms" : "Failed")
+                        : "Not checked") +
+                "\nSource Ping: " +
+                (server.sourcePing >= 0
+                        ? server.sourcePing + " ms" : "Unknown") +
+                "\nSpeed: " +
+                String.format(Locale.US, "%.2f Mbps",
+                        server.speed / 1000000.0) +
+                "\nVPN Status: " + server.vpnStatus.toUpperCase(Locale.ROOT)
         );
 
-        details.setTextColor(Color.LTGRAY);
+        details.setTextColor(Color.DKGRAY);
         details.setTextSize(14);
 
-        layout.addView(country);
+        layout.addView(title);
         layout.addView(details);
 
         return layout;
