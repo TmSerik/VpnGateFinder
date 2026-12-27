@@ -153,7 +153,7 @@ public class MainActivity extends Activity {
         setSpinnerItems(statusSpinner, statuses);
         setSpinnerItems(sortSpinner, sorts);
 
-        adapter = new ServerAdapter(this);
+        adapter = new ServerAdapter(this, servers);
         ListView listView = new ListView(this);
         listView.setBackgroundColor(BG);
         listView.setDivider(
