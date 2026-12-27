@@ -1,6 +1,8 @@
 
 package com.example.vpngatefinder;
 
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -18,64 +20,95 @@ public class VpnGateParser {
         for (String line : lines) {
             line = line.trim();
 
-            // API başlygyny we boş setirleri geç
             if (line.isEmpty() || line.startsWith("*")
                     || line.startsWith("#")) {
                 continue;
             }
 
             try {
-                String[] parts = parseCsvLine(line);
+                String[] p = splitCsv(line);
 
-                if (parts.length < 15) {
-                    continue;
+                if (p.length < 15) continue;
+
+                if (p[0].equalsIgnoreCase("HostName")) continue;
+
+                String hostname = p[0].trim();
+                String ip = p[1].trim();
+                String country = p[5].trim();
+                String countryCode = p[6].trim();
+
+                long speed = parseNumber(p[4]);
+                long ping = parseNumber(p[3]);
+
+                if (ip.isEmpty()) continue;
+
+                int port = 443;
+                String protocol = "TCP";
+
+                String config = p[14].trim();
+
+                try {
+                    byte[] decoded = Base64.decode(
+                            config, Base64.DEFAULT);
+                    String ovpn = new String(
+                            decoded, StandardCharsets.UTF_8);
+
+                    for (String configLine : ovpn.split("\\r?\\n")) {
+                        String s = configLine.trim();
+
+                        if (s.startsWith("remote ")) {
+                            String[] parts = s.split("\\s+");
+                            if (parts.length >= 3) {
+                                port = Integer.parseInt(parts[2]);
+                            }
+                        }
+
+                        if (s.startsWith("proto ")) {
+                            String[] parts = s.split("\\s+");
+                            if (parts.length >= 2) {
+                                protocol = parts[1]
+                                        .toUpperCase()
+                                        .startsWith("UDP")
+                                        ? "UDP" : "TCP";
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                    // Config tapylmasa, default TCP/443 galýar.
                 }
 
-                String hostname = parts[0].trim();
-                String ip = parts[1].trim();
-                String country = parts[5].trim();
-                String countryCode = parts[6].trim();
-
-                long score = Long.parseLong(parts[2].trim());
-                long ping = Long.parseLong(parts[3].trim());
-
-                if (ip.isEmpty() || hostname.isEmpty()) {
-                    continue;
-                }
-
-                VpnServer server = new VpnServer(
-                    country,
-                    countryCode,
-                    ip,
-                    443,
-                    "TCP",
-                    ping,
-                    score,
-                    hostname
-                );
-
-                servers.add(server);
+                servers.add(new VpnServer(
+                        country,
+                        countryCode,
+                        ip,
+                        port,
+                        protocol,
+                        ping,
+                        speed,
+                        hostname
+                ));
 
             } catch (Exception e) {
                 android.util.Log.e(
-                    "VpnGateParser",
-                    "CSV setiri işlenmedi: " + line,
-                    e
-                );
+                        "VpnGateParser",
+                        "CSV setiri okalmady", e);
             }
         }
-
-        android.util.Log.d(
-            "VpnGateParser",
-            "Tapylan serwer sany: " + servers.size()
-        );
 
         return servers;
     }
 
-    private static String[] parseCsvLine(String line) {
+    private static long parseNumber(String value) {
+        try {
+            return Long.parseLong(value.trim());
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static String[] splitCsv(String line) {
         List<String> fields = new ArrayList<>();
-        StringBuilder value = new StringBuilder();
+        StringBuilder current = new StringBuilder();
         boolean quoted = false;
 
         for (int i = 0; i < line.length(); i++) {
@@ -84,20 +117,20 @@ public class VpnGateParser {
             if (c == '"') {
                 if (quoted && i + 1 < line.length()
                         && line.charAt(i + 1) == '"') {
-                    value.append('"');
+                    current.append('"');
                     i++;
                 } else {
                     quoted = !quoted;
                 }
             } else if (c == ',' && !quoted) {
-                fields.add(value.toString());
-                value.setLength(0);
+                fields.add(current.toString());
+                current.setLength(0);
             } else {
-                value.append(c);
+                current.append(c);
             }
         }
 
-        fields.add(value.toString());
+        fields.add(current.toString());
         return fields.toArray(new String[0]);
     }
 }
