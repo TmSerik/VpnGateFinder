@@ -6,12 +6,15 @@ import android.app.DownloadManager;
 import android.os.Bundle;
 import android.os.Environment;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 
 import android.text.Editable;
@@ -32,7 +35,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,8 +43,11 @@ public class MainActivity extends Activity {
 
     private static final int PICK_CSV_FILE = 1001;
 
-    private List<VpnServer> servers = new ArrayList<>();
+    private final int BG = Color.rgb(20, 20, 30);
+    private final int PANEL = Color.rgb(42, 42, 56);
+    private final int WHITE = Color.WHITE;
 
+    private List<VpnServer> servers = new ArrayList<>();
     private ServerAdapter adapter;
 
     private TextView status;
@@ -50,10 +55,10 @@ public class MainActivity extends Activity {
 
     private Spinner countrySpinner;
     private Spinner protocolSpinner;
+    private Spinner statusSpinner;
     private Spinner sortSpinner;
 
     private EditText searchBox;
-
     private boolean updatingCountries = false;
 
     @Override
@@ -63,12 +68,13 @@ public class MainActivity extends Activity {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(12, 12, 12, 12);
-        layout.setBackgroundColor(Color.rgb(20, 20, 30));
+        layout.setBackgroundColor(BG);
 
         TextView title = new TextView(this);
         title.setText("VPN GATE FINDER");
         title.setTextSize(24);
-        title.setTextColor(Color.WHITE);
+        title.setTextColor(WHITE);
+        title.setTypeface(null, Typeface.BOLD);
 
         poolInfo = new TextView(this);
         poolInfo.setText("POOL: Not loaded");
@@ -81,22 +87,21 @@ public class MainActivity extends Activity {
         status.setTextColor(Color.GREEN);
         status.setPadding(0, 6, 0, 8);
 
-        Button poolButton = new Button(this);
-        poolButton.setText("LOAD / REFRESH SERVER POOL");
+        Button poolButton = makeButton("LOAD / REFRESH SERVER POOL");
         poolButton.setOnClickListener(v -> loadPoolServers());
 
-        // Gözleg
         searchBox = new EditText(this);
         searchBox.setSingleLine(true);
-        searchBox.setTextColor(Color.WHITE);
+        searchBox.setTextColor(WHITE);
         searchBox.setHintTextColor(Color.LTGRAY);
         searchBox.setHint("Search IP, country, port, hostname...");
+        searchBox.setBackgroundTintList(
+                ColorStateList.valueOf(Color.CYAN));
 
         searchBox.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(
-                    CharSequence s, int start, int count, int after) {
-            }
+                    CharSequence s, int start, int count, int after) {}
 
             @Override
             public void onTextChanged(
@@ -106,25 +111,26 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void afterTextChanged(Editable s) {
-            }
+            public void afterTextChanged(Editable s) {}
         });
 
-        // Ýurt saýlamak
         countrySpinner = new Spinner(this);
-
-        // TCP / UDP
         protocolSpinner = new Spinner(this);
-
-        // Sort
+        statusSpinner = new Spinner(this);
         sortSpinner = new Spinner(this);
 
-        setupSpinner(
-                protocolSpinner,
+        styleSpinner(countrySpinner);
+        styleSpinner(protocolSpinner);
+        styleSpinner(statusSpinner);
+        styleSpinner(sortSpinner);
+
+        setupSpinner(protocolSpinner,
                 new String[]{"ALL PROTOCOLS", "TCP", "UDP"});
 
-        setupSpinner(
-                sortSpinner,
+        setupSpinner(statusSpinner,
+                new String[]{"ALL STATUS", "VERIFIED", "FAILED", "UNKNOWN"});
+
+        setupSpinner(sortSpinner,
                 new String[]{
                         "DEFAULT ORDER",
                         "COUNTRY A-Z",
@@ -145,18 +151,14 @@ public class MainActivity extends Activity {
                 String selected =
                         parent.getItemAtPosition(position).toString();
 
-                if (position == 0) {
-                    adapter.filterCountry("");
-                } else {
-                    adapter.filterCountry(selected);
-                }
+                adapter.filterCountry(
+                        position == 0 ? "" : selected);
 
                 updateCount();
             }
 
             @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
+            public void onNothingSelected(AdapterView<?> parent) {}
         });
 
         protocolSpinner.setOnItemSelectedListener(
@@ -169,18 +171,34 @@ public class MainActivity extends Activity {
                 String selected =
                         parent.getItemAtPosition(position).toString();
 
-                if (position == 0) {
-                    adapter.filterProtocol("ALL");
-                } else {
-                    adapter.filterProtocol(selected);
-                }
+                adapter.filterProtocol(
+                        position == 0 ? "" : selected);
 
                 updateCount();
             }
 
             @Override
-            public void onNothingSelected(AdapterView<?> parent) {
+            public void onNothingSelected(AdapterView<?> parent) {}
+        });
+
+        statusSpinner.setOnItemSelectedListener(
+                new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(
+                    AdapterView<?> parent, View view,
+                    int position, long id) {
+
+                String selected =
+                        parent.getItemAtPosition(position).toString();
+
+                adapter.filterVpnStatus(
+                        position == 0 ? "" : selected.toLowerCase(Locale.ROOT));
+
+                updateCount();
             }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {}
         });
 
         sortSpinner.setOnItemSelectedListener(
@@ -194,15 +212,12 @@ public class MainActivity extends Activity {
                     case 1:
                         adapter.sortByCountry();
                         break;
-
                     case 2:
                         adapter.sortByCountryCode();
                         break;
-
                     case 3:
                         adapter.sortByPing();
                         break;
-
                     case 4:
                         adapter.sortBySpeed();
                         break;
@@ -212,31 +227,26 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
+            public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        Button resetButton = new Button(this);
-        resetButton.setText("CLEAR ALL FILTERS");
+        Button resetButton = makeButton("CLEAR ALL FILTERS");
         resetButton.setOnClickListener(v -> clearAllFilters());
 
-        Button pingButton = new Button(this);
-        pingButton.setText("PING BARLA");
+        Button pingButton = makeButton("PING BARLA");
         pingButton.setOnClickListener(v -> checkPings());
 
-        Button downloadButton = new Button(this);
-        downloadButton.setText("DOWNLOAD CSV");
+        Button downloadButton = makeButton("DOWNLOAD CSV");
         downloadButton.setOnClickListener(v -> downloadCsv());
 
-        Button importButton = new Button(this);
-        importButton.setText("IMPORT CSV FILE");
+        Button importButton = makeButton("IMPORT CSV FILE");
         importButton.setOnClickListener(v -> chooseCsvFile());
 
-        Button refresh = new Button(this);
-        refresh.setText("REFRESH OFFICIAL CSV");
+        Button refresh = makeButton("REFRESH OFFICIAL CSV");
         refresh.setOnClickListener(v -> loadServers());
 
         ListView list = new ListView(this);
+        list.setBackgroundColor(BG);
         adapter = new ServerAdapter(this, servers);
         list.setAdapter(adapter);
 
@@ -247,6 +257,7 @@ public class MainActivity extends Activity {
         layout.addView(searchBox);
         layout.addView(countrySpinner);
         layout.addView(protocolSpinner);
+        layout.addView(statusSpinner);
         layout.addView(sortSpinner);
         layout.addView(resetButton);
         layout.addView(pingButton);
@@ -258,21 +269,70 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
         setContentView(layout);
-
         updateCountrySpinner();
     }
 
-    private void setupSpinner(Spinner spinner, String[] items) {
-        ArrayAdapter<String> spinnerAdapter =
-                new ArrayAdapter<>(
-                        this,
-                        android.R.layout.simple_spinner_item,
-                        items);
+    private Button makeButton(String text) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextColor(WHITE);
+        button.setBackgroundTintList(
+                ColorStateList.valueOf(PANEL));
+        return button;
+    }
 
-        spinnerAdapter.setDropDownViewResource(
-                android.R.layout.simple_spinner_dropdown_item);
+    private void styleSpinner(Spinner spinner) {
+        spinner.setBackgroundTintList(
+                ColorStateList.valueOf(Color.CYAN));
+    }
+
+    private void setupSpinner(Spinner spinner, String[] items) {
+        DarkSpinnerAdapter spinnerAdapter =
+                new DarkSpinnerAdapter(items);
 
         spinner.setAdapter(spinnerAdapter);
+    }
+
+    private class DarkSpinnerAdapter
+            extends ArrayAdapter<String> {
+
+        DarkSpinnerAdapter(String[] items) {
+            super(MainActivity.this,
+                    android.R.layout.simple_spinner_item,
+                    items);
+
+            setDropDownViewResource(
+                    android.R.layout.simple_spinner_dropdown_item);
+        }
+
+        @Override
+        public View getView(
+                int position, View convertView, ViewGroup parent) {
+
+            TextView text = createTextView();
+            text.setText(getItem(position));
+            return text;
+        }
+
+        @Override
+        public View getDropDownView(
+                int position, View convertView, ViewGroup parent) {
+
+            TextView text = createTextView();
+            text.setText(getItem(position));
+            text.setBackgroundColor(PANEL);
+            text.setPadding(20, 18, 20, 18);
+            return text;
+        }
+
+        private TextView createTextView() {
+            TextView text = new TextView(MainActivity.this);
+            text.setTextColor(WHITE);
+            text.setTextSize(14);
+            text.setPadding(12, 14, 12, 14);
+            text.setBackgroundColor(BG);
+            return text;
+        }
     }
 
     private void updateCountrySpinner() {
@@ -296,18 +356,11 @@ public class MainActivity extends Activity {
 
         updatingCountries = true;
 
-        ArrayAdapter<String> spinnerAdapter =
-                new ArrayAdapter<>(
-                        this,
-                        android.R.layout.simple_spinner_item,
-                        countries);
+        countrySpinner.setAdapter(
+                new DarkSpinnerAdapter(
+                        countries.toArray(new String[0])));
 
-        spinnerAdapter.setDropDownViewResource(
-                android.R.layout.simple_spinner_dropdown_item);
-
-        countrySpinner.setAdapter(spinnerAdapter);
         countrySpinner.setSelection(0);
-
         updatingCountries = false;
     }
 
@@ -319,13 +372,12 @@ public class MainActivity extends Activity {
 
     private void clearAllFilters() {
         searchBox.setText("");
-
         countrySpinner.setSelection(0);
         protocolSpinner.setSelection(0);
+        statusSpinner.setSelection(0);
         sortSpinner.setSelection(0);
 
         adapter.clearFilters();
-
         updateCount();
     }
 
@@ -333,15 +385,12 @@ public class MainActivity extends Activity {
         if (value == null || value.isEmpty()) {
             return "Unknown";
         }
-
         return value.replace("T", " ").replace("Z", " UTC");
     }
 
     private String currentTime() {
         SimpleDateFormat format = new SimpleDateFormat(
                 "yyyy-MM-dd HH:mm:ss", Locale.getDefault());
-
-        format.setTimeZone(TimeZone.getDefault());
 
         return format.format(new Date());
     }
@@ -353,7 +402,6 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String data = VpnGateApi.downloadPoolServers();
-
                 JSONObject root = new JSONObject(data);
 
                 String sourceTime =
@@ -374,18 +422,12 @@ public class MainActivity extends Activity {
                     poolInfo.setText(
                             "POOL SERVERS: " + result.size() +
                             "\nSOURCE UPDATED: " + formatTime(sourceTime) +
-                            "\nLOADED ON DEVICE: " + loadedTime
-                    );
+                            "\nLOADED ON DEVICE: " + loadedTime);
 
                     status.setText(
                             result.isEmpty()
                             ? "No servers found!"
-                            : "Pool loaded: " + result.size() + " servers"
-                    );
-
-                    Toast.makeText(this,
-                            "Pool: " + result.size() + " servers",
-                            Toast.LENGTH_LONG).show();
+                            : "Pool loaded: " + result.size() + " servers");
                 });
 
             } catch (Exception e) {
@@ -413,8 +455,7 @@ public class MainActivity extends Activity {
                     return true;
                 }
             }
-        } catch (Exception ignored) {
-        }
+        } catch (Exception ignored) {}
 
         return false;
     }
@@ -452,17 +493,13 @@ public class MainActivity extends Activity {
                 if (!protocol.contains("udp") && server.port > 0) {
                     try {
                         long start = System.nanoTime();
-
                         Socket socket = new Socket();
 
                         socket.connect(
                                 new InetSocketAddress(
-                                        server.ip, server.port),
-                                2500);
+                                        server.ip, server.port), 2500);
 
-                        ping = (System.nanoTime() - start)
-                                / 1000000;
-
+                        ping = (System.nanoTime() - start) / 1000000;
                         socket.close();
 
                     } catch (Exception ignored) {
@@ -476,17 +513,13 @@ public class MainActivity extends Activity {
 
                 runOnUiThread(() -> {
                     adapter.notifyDataSetChanged();
-
-                    status.setText(
-                            "TCP check: " + count + " / " + total);
+                    status.setText("TCP check: " + count + " / " + total);
                 });
 
                 if (count == total) {
                     runOnUiThread(() -> {
                         adapter.sortByPing();
-
-                        status.setText(
-                                "TCP check completed: " + total);
+                        status.setText("TCP check completed: " + total);
 
                         Toast.makeText(this,
                                 "Ping check completed",
@@ -501,8 +534,7 @@ public class MainActivity extends Activity {
 
     private void downloadCsv() {
         try {
-            String url =
-                    "https://www.vpngate.net/api/iphone/";
+            String url = "https://www.vpngate.net/api/iphone/";
 
             DownloadManager.Request request =
                     new DownloadManager.Request(Uri.parse(url));
@@ -515,15 +547,12 @@ public class MainActivity extends Activity {
                             .VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
 
             request.setDestinationInExternalPublicDir(
-                    Environment.DIRECTORY_DOWNLOADS,
-                    "vpngate.csv");
+                    Environment.DIRECTORY_DOWNLOADS, "vpngate.csv");
 
             DownloadManager manager =
-                    (DownloadManager) getSystemService(
-                            DOWNLOAD_SERVICE);
+                    (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
 
             manager.enqueue(request);
-
             status.setText("CSV downloading...");
 
             Toast.makeText(this,
@@ -549,14 +578,12 @@ public class MainActivity extends Activity {
     protected void onActivityResult(
             int requestCode, int resultCode, Intent data) {
 
-        super.onActivityResult(
-                requestCode, resultCode, data);
+        super.onActivityResult(requestCode, resultCode, data);
 
         if (requestCode == PICK_CSV_FILE &&
                 resultCode == RESULT_OK && data != null) {
 
             Uri uri = data.getData();
-
             if (uri != null) importCsv(uri);
         }
     }
@@ -580,7 +607,6 @@ public class MainActivity extends Activity {
                                 input, StandardCharsets.UTF_8));
 
                 String line;
-
                 while ((line = reader.readLine()) != null) {
                     content.append(line).append("\n");
                 }
@@ -598,17 +624,14 @@ public class MainActivity extends Activity {
                     adapter.setServers(servers);
                     updateCountrySpinner();
 
-                    poolInfo.setText(
-                            "CSV IMPORTED: " + result.size());
-
+                    poolInfo.setText("CSV IMPORTED: " + result.size());
                     status.setText(
                             "Imported: " + result.size() + " servers");
                 });
 
             } catch (Exception e) {
                 runOnUiThread(() ->
-                        status.setText(
-                                "Import error: " + e.getMessage()));
+                        status.setText("Import error: " + e.getMessage()));
             }
         }).start();
     }
@@ -633,14 +656,12 @@ public class MainActivity extends Activity {
                     poolInfo.setText(
                             "OFFICIAL CSV: " + result.size());
 
-                    status.setText(
-                            "Servers: " + result.size());
+                    status.setText("Servers: " + result.size());
                 });
 
             } catch (Exception e) {
                 runOnUiThread(() ->
-                        status.setText(
-                                "API error: " + e.getMessage()));
+                        status.setText("API error: " + e.getMessage()));
             }
         }).start();
     }
