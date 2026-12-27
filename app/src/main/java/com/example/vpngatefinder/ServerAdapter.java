@@ -1,14 +1,16 @@
+
 package com.example.vpngatefinder;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 public class ServerAdapter extends BaseAdapter {
@@ -19,6 +21,20 @@ public class ServerAdapter extends BaseAdapter {
     public ServerAdapter(Context context, List<VpnServer> servers) {
         this.context = context;
         this.servers = servers;
+    }
+
+    public void sortByPing() {
+        Collections.sort(servers, new Comparator<VpnServer>() {
+            @Override
+            public int compare(VpnServer a, VpnServer b) {
+                if (a.ping < 0 && b.ping < 0) return 0;
+                if (a.ping < 0) return 1;
+                if (b.ping < 0) return -1;
+                return Long.compare(a.ping, b.ping);
+            }
+        });
+
+        notifyDataSetChanged();
     }
 
     @Override
@@ -57,7 +73,8 @@ public class ServerAdapter extends BaseAdapter {
             "IP: " + server.ip +
             "\nPort: " + server.port +
             "\nProtocol: " + server.protocol +
-            "\nVPN Gate Ping: " + server.ping + " ms"
+            "\nTCP Ping: " +
+            (server.ping < 0 ? "Timeout" : server.ping + " ms")
         );
 
         details.setTextColor(Color.LTGRAY);
