@@ -56,4 +56,10 @@ public class VpnGateApi {
             connection.disconnect();
         }
     }
+public static String downloadConfig(String configPath) throws Exception {
+    String url = "https://cdn.jsdelivr.net/gh/GeorgeXie2333/vpngate-list-mirror@latest/"
+            + configPath;
+
+    return download(url);
+}
 }
