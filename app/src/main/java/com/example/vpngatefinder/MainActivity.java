@@ -17,14 +17,20 @@ import android.widget.Button;
 import android.graphics.Color;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
+import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -35,7 +41,9 @@ public class MainActivity extends Activity {
 
     private List<VpnServer> servers = new ArrayList<>();
     private ServerAdapter adapter;
+
     private TextView status;
+    private TextView poolInfo;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,10 +59,20 @@ public class MainActivity extends Activity {
         title.setTextSize(24);
         title.setTextColor(Color.WHITE);
 
+        poolInfo = new TextView(this);
+        poolInfo.setText("POOL: Not loaded");
+        poolInfo.setTextColor(Color.CYAN);
+        poolInfo.setPadding(0, 8, 0, 8);
+        poolInfo.setTextSize(13);
+
         status = new TextView(this);
         status.setText("Ready");
         status.setTextColor(Color.GREEN);
-        status.setPadding(0, 12, 0, 12);
+        status.setPadding(0, 8, 0, 12);
+
+        Button poolButton = new Button(this);
+        poolButton.setText("LOAD / REFRESH 5000 SERVER POOL");
+        poolButton.setOnClickListener(v -> loadPoolServers());
 
         Button downloadButton = new Button(this);
         downloadButton.setText("DOWNLOAD CSV");
@@ -65,7 +83,7 @@ public class MainActivity extends Activity {
         importButton.setOnClickListener(v -> chooseCsvFile());
 
         Button refresh = new Button(this);
-        refresh.setText("REFRESH SERVERS");
+        refresh.setText("REFRESH OFFICIAL CSV");
         refresh.setOnClickListener(v -> loadServers());
 
         Button pingButton = new Button(this);
@@ -77,39 +95,114 @@ public class MainActivity extends Activity {
         list.setAdapter(adapter);
 
         layout.addView(title);
+        layout.addView(poolInfo);
         layout.addView(status);
+        layout.addView(poolButton);
         layout.addView(downloadButton);
         layout.addView(importButton);
         layout.addView(refresh);
         layout.addView(pingButton);
+
         layout.addView(list, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
         setContentView(layout);
     }
 
+    private String formatTime(String value) {
+        if (value == null || value.isEmpty()) {
+            return "Unknown";
+        }
+
+        return value.replace("T", " ").replace("Z", " UTC");
+    }
+
+    private String currentTime() {
+        SimpleDateFormat format = new SimpleDateFormat(
+                "yyyy-MM-dd HH:mm:ss", Locale.getDefault());
+
+        format.setTimeZone(TimeZone.getDefault());
+
+        return format.format(new Date());
+    }
+
+    private void loadPoolServers() {
+        status.setText("Downloading VPN Gate Pool...");
+
+        poolInfo.setText("POOL: Loading...");
+
+        new Thread(() -> {
+            try {
+                String data = VpnGateApi.downloadPoolServers();
+
+                JSONObject root = new JSONObject(data);
+
+                String sourceTime =
+                        root.optString("source_fetched_at", "Unknown");
+
+                List<VpnServer> result =
+                        VpnGateParser.parsePool(data);
+
+                String loadedTime = currentTime();
+
+                runOnUiThread(() -> {
+                    servers.clear();
+                    servers.addAll(result);
+                    adapter.notifyDataSetChanged();
+
+                    poolInfo.setText(
+                            "POOL SERVERS: " + result.size() +
+                            "\nSOURCE UPDATED: " + formatTime(sourceTime) +
+                            "\nLOADED ON DEVICE: " + loadedTime
+                    );
+
+                    status.setText(
+                            result.isEmpty()
+                            ? "No servers found!"
+                            : "Pool loaded: " + result.size() + " servers"
+                    );
+
+                    Toast.makeText(this,
+                            "Pool: " + result.size() + " servers",
+                            Toast.LENGTH_LONG).show();
+                });
+
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    status.setText(
+                            "Pool error: " + e.getMessage());
+                    poolInfo.setText("POOL: Update failed");
+                });
+            }
+        }).start();
+    }
+
     private boolean isVpnActive() {
         try {
             ConnectivityManager cm =
-                    (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+                    (ConnectivityManager) getSystemService(
+                            CONNECTIVITY_SERVICE);
 
             for (Network network : cm.getAllNetworks()) {
                 NetworkCapabilities caps =
                         cm.getNetworkCapabilities(network);
 
                 if (caps != null &&
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                        caps.hasTransport(
+                                NetworkCapabilities.TRANSPORT_VPN)) {
                     return true;
                 }
             }
         } catch (Exception ignored) {
         }
+
         return false;
     }
 
     private void checkPings() {
         if (servers.isEmpty()) {
-            Toast.makeText(this, "Ilki CSV import et",
+            Toast.makeText(this,
+                    "Ilki Pool yukle veya CSV import et",
                     Toast.LENGTH_SHORT).show();
             return;
         }
@@ -126,7 +219,8 @@ public class MainActivity extends Activity {
         AtomicInteger completed = new AtomicInteger(0);
         int total = servers.size();
 
-        ExecutorService executor = Executors.newFixedThreadPool(15);
+        ExecutorService executor =
+                Executors.newFixedThreadPool(15);
 
         for (VpnServer server : servers) {
             executor.execute(() -> {
@@ -135,16 +229,20 @@ public class MainActivity extends Activity {
                 String protocol = server.protocol == null
                         ? "" : server.protocol.toLowerCase();
 
-                if (!protocol.contains("udp")) {
+                if (!protocol.contains("udp") && server.port > 0) {
                     try {
                         long start = System.nanoTime();
 
                         Socket socket = new Socket();
+
                         socket.connect(
-                                new InetSocketAddress(server.ip, server.port),
+                                new InetSocketAddress(
+                                        server.ip, server.port),
                                 2500);
 
-                        ping = (System.nanoTime() - start) / 1000000;
+                        ping = (System.nanoTime() - start)
+                                / 1000000;
+
                         socket.close();
 
                     } catch (Exception ignored) {
@@ -158,19 +256,23 @@ public class MainActivity extends Activity {
 
                 runOnUiThread(() -> {
                     adapter.notifyDataSetChanged();
-                    status.setText("TCP barlag: " + count +
-                            " / " + total);
+
+                    status.setText(
+                            "TCP barlag: " + count + " / " + total);
                 });
 
                 if (count == total) {
                     runOnUiThread(() -> {
                         adapter.sortByPing();
-                        status.setText("TCP barlag tamamlandy: " +
-                                total + " servers");
+
+                        status.setText(
+                                "TCP barlag tamamlandy: " + total);
+
                         Toast.makeText(this,
                                 "Ping barlag tamamlandy",
                                 Toast.LENGTH_SHORT).show();
                     });
+
                     executor.shutdown();
                 }
             });
@@ -179,27 +281,33 @@ public class MainActivity extends Activity {
 
     private void downloadCsv() {
         try {
-            String url = "https://www.vpngate.net/api/iphone/";
+            String url =
+                    "https://www.vpngate.net/api/iphone/";
 
             DownloadManager.Request request =
                     new DownloadManager.Request(Uri.parse(url));
 
             request.setTitle("VPN Gate CSV");
             request.setDescription("Downloading server list...");
+
             request.setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    DownloadManager.Request
+                            .VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+
             request.setDestinationInExternalPublicDir(
                     Environment.DIRECTORY_DOWNLOADS,
                     "vpngate.csv");
 
             DownloadManager manager =
-                    (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                    (DownloadManager) getSystemService(
+                            DOWNLOAD_SERVICE);
 
             manager.enqueue(request);
 
             status.setText("CSV downloading...");
+
             Toast.makeText(this,
-                    "CSV Downloads papkasyna ýüklener",
+                    "CSV Downloads papkasyna yuklener",
                     Toast.LENGTH_LONG).show();
 
         } catch (Exception e) {
@@ -208,20 +316,27 @@ public class MainActivity extends Activity {
     }
 
     private void chooseCsvFile() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        Intent intent =
+                new Intent(Intent.ACTION_OPEN_DOCUMENT);
+
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
+
         startActivityForResult(intent, PICK_CSV_FILE);
     }
 
     @Override
-    protected void onActivityResult(int requestCode, int resultCode,
+    protected void onActivityResult(int requestCode,
+                                    int resultCode,
                                     Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
+        super.onActivityResult(
+                requestCode, resultCode, data);
 
         if (requestCode == PICK_CSV_FILE &&
                 resultCode == RESULT_OK && data != null) {
+
             Uri uri = data.getData();
+
             if (uri != null) importCsv(uri);
         }
     }
@@ -245,6 +360,7 @@ public class MainActivity extends Activity {
                                 input, StandardCharsets.UTF_8));
 
                 String line;
+
                 while ((line = reader.readLine()) != null) {
                     content.append(line).append("\n");
                 }
@@ -258,7 +374,10 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     servers.clear();
                     servers.addAll(result);
+
                     adapter.notifyDataSetChanged();
+
+                    poolInfo.setText("CSV IMPORTED: " + result.size());
 
                     status.setText(result.size() > 0
                             ? "Imported: " + result.size() + " servers"
@@ -267,29 +386,39 @@ public class MainActivity extends Activity {
 
             } catch (Exception e) {
                 runOnUiThread(() ->
-                        status.setText("Import error: " + e.getMessage()));
+                        status.setText(
+                                "Import error: " + e.getMessage()));
             }
         }).start();
     }
 
     private void loadServers() {
-        status.setText("Loading servers...");
+        status.setText("Loading official servers...");
 
         new Thread(() -> {
             try {
                 String data = VpnGateApi.downloadServers();
-                List<VpnServer> result = VpnGateParser.parse(data);
+
+                List<VpnServer> result =
+                        VpnGateParser.parse(data);
 
                 runOnUiThread(() -> {
                     servers.clear();
                     servers.addAll(result);
+
                     adapter.notifyDataSetChanged();
-                    status.setText("Servers: " + servers.size());
+
+                    poolInfo.setText(
+                            "OFFICIAL CSV: " + result.size());
+
+                    status.setText(
+                            "Servers: " + result.size());
                 });
 
             } catch (Exception e) {
                 runOnUiThread(() ->
-                        status.setText("API error: " + e.getMessage()));
+                        status.setText(
+                                "API error: " + e.getMessage()));
             }
         }).start();
     }
