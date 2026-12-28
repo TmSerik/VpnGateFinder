@@ -93,8 +93,9 @@ public class VpnGateParser {
         return servers;
     }
 
-    // LARGE VPN GATE POOL JSON PARSER
+    // VPN GATE POOL JSON PARSER
     public static List<VpnServer> parsePool(String data) {
+
         List<VpnServer> servers = new ArrayList<>();
         Set<String> seen = new HashSet<>();
 
@@ -112,14 +113,13 @@ public class VpnGateParser {
                     root.optString("source_fetched_at", "");
 
             for (int i = 0; i < array.length(); i++) {
+
                 try {
                     JSONObject item = array.getJSONObject(i);
 
                     String ip = item.optString("ip", "").trim();
 
-                    if (ip.isEmpty() || !seen.add(ip)) {
-                        continue;
-                    }
+                    if (ip.isEmpty()) continue;
 
                     String hostname =
                             item.optString("hostname", "");
@@ -196,6 +196,14 @@ public class VpnGateParser {
                     String lastSeenAt =
                             item.optString("last_seen_at", "");
 
+                    // Gaýtalanmany IP + PORT + PROTOCOL boýunça barla
+                    String uniqueKey =
+                            ip + ":" + port + ":" + protocol;
+
+                    if (!seen.add(uniqueKey)) {
+                        continue;
+                    }
+
                     servers.add(new VpnServer(
                             country,
                             countryCode,
@@ -237,105 +245,110 @@ public class VpnGateParser {
     }
 
     private static String[] splitCsv(String line) {
+
         List<String> fields = new ArrayList<>();
         StringBuilder current = new StringBuilder();
         boolean quoted = false;
 
         for (int i = 0; i < line.length(); i++) {
+
             char c = line.charAt(i);
 
             if (c == '"') {
+
                 if (quoted && i + 1 < line.length()
                         && line.charAt(i + 1) == '"') {
+
                     current.append('"');
                     i++;
+
                 } else {
                     quoted = !quoted;
                 }
+
             } else if (c == ',' && !quoted) {
+
                 fields.add(current.toString());
                 current.setLength(0);
+
             } else {
                 current.append(c);
             }
         }
 
         fields.add(current.toString());
+
         return fields.toArray(new String[0]);
     }
 
-public static int parseConfigPort(String configJson) {
-    try {
-        org.json.JSONObject object =
-                new org.json.JSONObject(configJson);
+    public static int parseConfigPort(String configJson) {
 
-        String encoded = object.optString(
-                "openvpn_config_base64", "");
+        try {
+            JSONObject object = new JSONObject(configJson);
 
-        if (encoded.isEmpty()) {
-            encoded = object.optString("config_base64", "");
+            String encoded = object.optString(
+                    "openvpn_config_base64", "");
+
+            if (encoded.isEmpty()) {
+                encoded = object.optString("config_base64", "");
+            }
+
+            if (encoded.isEmpty()) return 0;
+
+            byte[] decoded = Base64.decode(
+                    encoded, Base64.DEFAULT);
+
+            String config = new String(
+                    decoded, StandardCharsets.UTF_8);
+
+            java.util.regex.Matcher matcher =
+                    java.util.regex.Pattern.compile(
+                            "(?m)^\\s*remote\\s+\\S+\\s+(\\d+)")
+                            .matcher(config);
+
+            if (matcher.find()) {
+                return Integer.parseInt(matcher.group(1));
+            }
+
+        } catch (Exception ignored) {
         }
 
-        if (encoded.isEmpty()) {
-            return 0;
-        }
-
-        byte[] decoded = android.util.Base64.decode(
-                encoded, android.util.Base64.DEFAULT);
-
-        String config = new String(
-                decoded, java.nio.charset.StandardCharsets.UTF_8);
-
-        java.util.regex.Matcher matcher =
-                java.util.regex.Pattern.compile(
-                        "(?m)^\\s*remote\\s+\\S+\\s+(\\d+)")
-                        .matcher(config);
-
-        if (matcher.find()) {
-            return Integer.parseInt(matcher.group(1));
-        }
-
-    } catch (Exception ignored) {
+        return 0;
     }
 
-    return 0;
-}
+    public static String parseConfigProtocol(String configJson) {
 
-public static String parseConfigProtocol(String configJson) {
-    try {
-        org.json.JSONObject object =
-                new org.json.JSONObject(configJson);
+        try {
+            JSONObject object = new JSONObject(configJson);
 
-        String encoded = object.optString(
-                "openvpn_config_base64", "");
+            String encoded = object.optString(
+                    "openvpn_config_base64", "");
 
-        if (encoded.isEmpty()) {
-            encoded = object.optString("config_base64", "");
+            if (encoded.isEmpty()) {
+                encoded = object.optString("config_base64", "");
+            }
+
+            if (encoded.isEmpty()) return "UNKNOWN";
+
+            byte[] decoded = Base64.decode(
+                    encoded, Base64.DEFAULT);
+
+            String config = new String(
+                    decoded, StandardCharsets.UTF_8);
+
+            java.util.regex.Matcher matcher =
+                    java.util.regex.Pattern.compile(
+                            "(?m)^\\s*proto\\s+(\\S+)")
+                            .matcher(config);
+
+            if (matcher.find()) {
+                return matcher.group(1).toUpperCase(
+                        java.util.Locale.ROOT);
+            }
+
+        } catch (Exception ignored) {
         }
 
-        if (encoded.isEmpty()) {
-            return "UNKNOWN";
-        }
-
-        byte[] decoded = android.util.Base64.decode(
-                encoded, android.util.Base64.DEFAULT);
-
-        String config = new String(
-                decoded, java.nio.charset.StandardCharsets.UTF_8);
-
-        java.util.regex.Matcher matcher =
-                java.util.regex.Pattern.compile(
-                        "(?m)^\\s*proto\\s+(\\S+)")
-                        .matcher(config);
-
-        if (matcher.find()) {
-            return matcher.group(1).toUpperCase(
-                    java.util.Locale.ROOT);
-        }
-
-    } catch (Exception ignored) {
+        return "UNKNOWN";
     }
-
-    return "UNKNOWN";
-}
 }
