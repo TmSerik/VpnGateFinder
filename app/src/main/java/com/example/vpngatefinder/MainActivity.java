@@ -158,7 +158,6 @@ public class MainActivity extends Activity {
         listView.setDividerHeight(1);
         listView.setAdapter(adapter);
 
-        // Sanaw ekranyň galan ähli ýerini eýeleýär.
         root.addView(listView,
                 new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -631,12 +630,19 @@ public class MainActivity extends Activity {
             return;
         }
 
+        final List<VpnServer> checkingServers =
+                adapter.getVisibleServers();
+
+        if (checkingServers.isEmpty()) {
+            status.setText("Barlamak üçin serwer ýok");
+            return;
+        }
+
         pingRunning = true;
 
-        final List<VpnServer> checkingServers =
-                new ArrayList<>(servers);
-
-        status.setText("Ýerli TCP ping barlanýar...");
+        status.setText(
+                "Ýerli TCP ping barlanýar: "
+                        + checkingServers.size() + " serwer");
 
         AtomicInteger completed = new AtomicInteger(0);
 
@@ -652,7 +658,7 @@ public class MainActivity extends Activity {
                                 && server.protocol.toUpperCase(
                                 Locale.ROOT).startsWith("UDP");
 
-                if (!isUdp) {
+                if (!isUdp && server.port > 0) {
 
                     long ping = -1;
 
@@ -690,14 +696,15 @@ public class MainActivity extends Activity {
 
                     if (count == checkingServers.size()) {
 
-                        // Barlag gutaranda iň pes ping ýokarda.
                         adapter.sortByPing();
 
                         pingRunning = false;
 
                         status.setText(
-                                "Tamamlandy! Iň pes pingli "
-                                        + "serwerler ýokarda.");
+                                "Tamamlandy! "
+                                        + checkingServers.size()
+                                        + " serwer barlandy. "
+                                        + "Iň pes ping ýokarda.");
                     }
                 });
             });
