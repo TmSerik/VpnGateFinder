@@ -12,7 +12,6 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -96,6 +95,11 @@ public class ServerAdapter extends BaseAdapter {
     public void sortBySpeed() {
         sortMode = "speed";
         applyFilters();
+    }
+
+    // Häzirki ekranda görünýän serwerleriň sanawy
+    public List<VpnServer> getVisibleServers() {
+        return new ArrayList<>(visibleServers);
     }
 
     private void applyFilters() {
