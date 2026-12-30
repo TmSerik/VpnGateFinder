@@ -2,6 +2,7 @@
 package com.example.vpngatefinder;
 
 import android.app.Activity;
+import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -68,10 +69,12 @@ public class MainActivity extends Activity {
 
     private final List<Long> pingValues = new ArrayList<>();
     private final List<String> pingHistory = new ArrayList<>();
+    private SharedPreferences preferences;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        preferences = getSharedPreferences("vpn_gate_finder", MODE_PRIVATE);
         buildInterface();
     }
 
@@ -176,6 +179,8 @@ public class MainActivity extends Activity {
                         Color.rgb(65, 65, 80)));
         listView.setDividerHeight(1);
         listView.setAdapter(adapter);
+
+        listView.setOnItemLongClickListener((parent, view, position, id) -> { VpnServer s=adapter.getItem(position); s.isFavorite=!s.isFavorite; preferences.edit().putBoolean("fav_"+s.ip+"_"+s.port+"_"+s.protocol,s.isFavorite).apply(); adapter.notifyDataSetChanged(); Toast.makeText(this,s.isFavorite?"Halanýanlara goşuldy ★":"Halanýanlardan aýryldy",Toast.LENGTH_SHORT).show(); return true; });
 
         // Serwere basylanda aýratyn maglumat sahypasyny aç
         listView.setOnItemClickListener((parent, view, position, id) -> {
@@ -550,6 +555,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
 
                     servers = result;
+                    for (VpnServer s : servers) s.isFavorite=preferences.getBoolean("fav_"+s.ip+"_"+s.port+"_"+s.protocol,false);
                     adapter.setServers(servers);
 
                     updateCountrySpinner();
