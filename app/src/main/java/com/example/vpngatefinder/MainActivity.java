@@ -6,6 +6,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.content.res.ColorStateList;
 import android.view.View;
 import android.view.ViewGroup;
@@ -62,7 +64,9 @@ public class MainActivity extends Activity {
     private TextView detailPing;
     private TextView detailHistory;
     private TextView detailStatus;
+    private View detailGraph;
 
+    private final List<Long> pingValues = new ArrayList<>();
     private final List<String> pingHistory = new ArrayList<>();
 
     @Override
@@ -782,6 +786,7 @@ public class MainActivity extends Activity {
         selectedServer = server;
         detailScreenOpen = true;
         pingHistory.clear();
+        pingValues.clear();
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -852,6 +857,17 @@ public class MainActivity extends Activity {
                 13, CYAN, false);
         page.addView(detailStatus);
 
+        TextView graphTitle = makeDetailText(
+                "PING GRAPH (LAST 20 CHECKS)",
+                16, CYAN, true);
+        graphTitle.setPadding(0, 16, 0, 5);
+        page.addView(graphTitle);
+
+        detailGraph = createPingGraph();
+        int graphHeight = (int) (150 * getResources().getDisplayMetrics().density);
+        page.addView(detailGraph, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, graphHeight));
+
         TextView historyTitle = makeDetailText(
                 "PING HISTORY",
                 16, CYAN, true);
@@ -898,6 +914,79 @@ public class MainActivity extends Activity {
         setContentView(page);
 
         startDetailPing();
+    }
+
+    private View createPingGraph() {
+
+        return new View(this) {
+            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+
+                float left = 12 * getResources().getDisplayMetrics().density;
+                float right = getWidth() - left;
+                float top = 12 * getResources().getDisplayMetrics().density;
+                float bottom = getHeight() - top;
+
+                paint.setColor(Color.rgb(65, 65, 80));
+                paint.setStrokeWidth(1.5f);
+                for (int i = 0; i <= 4; i++) {
+                    float y = top + (bottom - top) * i / 4f;
+                    canvas.drawLine(left, y, right, y, paint);
+                }
+
+                List<Long> values = new ArrayList<>(pingValues);
+                if (values.isEmpty()) {
+                    paint.setColor(Color.LTGRAY);
+                    paint.setTextSize(13 * getResources().getDisplayMetrics().density);
+                    canvas.drawText("Waiting for ping results...", left + 8, (top + bottom) / 2, paint);
+                    return;
+                }
+
+                long max = 100;
+                for (Long value : values) {
+                    if (value != null && value > max) max = value;
+                }
+                max = Math.max(100, ((max + 49) / 50) * 50);
+
+                float step = values.size() > 1
+                        ? (right - left) / (values.size() - 1) : 0;
+                float previousX = 0;
+                float previousY = 0;
+                boolean hasPrevious = false;
+
+                for (int i = 0; i < values.size(); i++) {
+                    Long value = values.get(i);
+                    float x = values.size() > 1 ? left + step * i : (left + right) / 2;
+
+                    if (value == null || value < 0) {
+                        paint.setColor(Color.RED);
+                        paint.setStyle(Paint.Style.FILL);
+                        canvas.drawCircle(x, bottom - 5, 4 * getResources().getDisplayMetrics().density, paint);
+                        hasPrevious = false;
+                        continue;
+                    }
+
+                    float y = bottom - ((float) value / max) * (bottom - top);
+                    paint.setColor(value < 100 ? Color.GREEN : value < 250 ? Color.YELLOW : Color.RED);
+                    paint.setStrokeWidth(2.5f);
+                    paint.setStyle(Paint.Style.STROKE);
+                    if (hasPrevious) canvas.drawLine(previousX, previousY, x, y, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(x, y, 4 * getResources().getDisplayMetrics().density, paint);
+                    previousX = x;
+                    previousY = y;
+                    hasPrevious = true;
+                }
+
+                paint.setColor(Color.LTGRAY);
+                paint.setTextSize(10 * getResources().getDisplayMetrics().density);
+                canvas.drawText("0 ms", left, getHeight() - 1, paint);
+                canvas.drawText(max + " ms", left, top - 2, paint);
+            }
+        };
     }
 
     private TextView makeDetailText(
@@ -1010,6 +1099,7 @@ public class MainActivity extends Activity {
                                     + " | TCP jogap berdi");
 
                     pingHistory.add(time + "  " + result + " ms");
+                    pingValues.add(result);
 
                 } else {
 
@@ -1023,11 +1113,16 @@ public class MainActivity extends Activity {
                                     + " | Jogap gelmedi");
 
                     pingHistory.add(time + "  FAILED");
+                    pingValues.add(-1L);
                 }
 
                 while (pingHistory.size() > 10) {
                     pingHistory.remove(0);
                 }
+                while (pingValues.size() > 20) {
+                    pingValues.remove(0);
+                }
+                if (detailGraph != null) detailGraph.invalidate();
 
                 StringBuilder history = new StringBuilder();
 
@@ -1076,6 +1171,7 @@ public class MainActivity extends Activity {
         detailPing = null;
         detailHistory = null;
         detailStatus = null;
+        detailGraph = null;
 
         setContentView(root);
 
