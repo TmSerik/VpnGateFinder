@@ -3,6 +3,8 @@ package com.example.vpngatefinder;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.graphics.Color;
 import android.content.res.ColorStateList;
 import android.view.View;
@@ -49,6 +51,19 @@ public class MainActivity extends Activity {
 
     private boolean updatingCountries = false;
     private boolean pingRunning = false;
+
+    // Aýratyn serwer pingi
+    private Handler detailHandler = new Handler(Looper.getMainLooper());
+    private ExecutorService detailExecutor;
+    private boolean detailScreenOpen = false;
+    private boolean detailCheckRunning = false;
+    private VpnServer selectedServer;
+
+    private TextView detailPing;
+    private TextView detailHistory;
+    private TextView detailStatus;
+
+    private final List<String> pingHistory = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -157,6 +172,30 @@ public class MainActivity extends Activity {
                         Color.rgb(65, 65, 80)));
         listView.setDividerHeight(1);
         listView.setAdapter(adapter);
+
+        // Serwere basylanda aýratyn maglumat sahypasyny aç
+        listView.setOnItemClickListener((parent, view, position, id) -> {
+            VpnServer server = adapter.getItem(position);
+
+            if (server.protocol == null
+                    || !server.protocol.toUpperCase(Locale.ROOT)
+                    .startsWith("TCP")) {
+
+                Toast.makeText(this,
+                        "Häzirlikçe diňe TCP serwerler barlanýar",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            if (server.port <= 0) {
+                Toast.makeText(this,
+                        "Serweriň porty näbelli",
+                        Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            openServerDetails(server);
+        });
 
         root.addView(listView,
                 new LinearLayout.LayoutParams(
@@ -485,6 +524,11 @@ public class MainActivity extends Activity {
             return;
         }
 
+        if (detailScreenOpen) {
+            status.setText("Ilki serwer maglumat sahypasyny ýap");
+            return;
+        }
+
         status.setText("VPN Gate sanawy ýüklenýär...");
 
         ExecutorService executor =
@@ -618,6 +662,7 @@ public class MainActivity extends Activity {
         executor.shutdown();
     }
 
+    // Umumy sanawdaky serwerleriň pingini barlamak
     private void checkPings() {
 
         if (servers.isEmpty()) {
@@ -627,6 +672,11 @@ public class MainActivity extends Activity {
 
         if (pingRunning) {
             status.setText("Ping barlagy eýýäm dowam edýär");
+            return;
+        }
+
+        if (detailScreenOpen) {
+            status.setText("Ilki aýratyn ping sahypasyny ýap");
             return;
         }
 
@@ -653,12 +703,12 @@ public class MainActivity extends Activity {
 
             executor.execute(() -> {
 
-                boolean isUdp =
+                boolean isTcp =
                         server.protocol != null
                                 && server.protocol.toUpperCase(
-                                Locale.ROOT).startsWith("UDP");
+                                Locale.ROOT).startsWith("TCP");
 
-                if (!isUdp && server.port > 0) {
+                if (isTcp && server.port > 0) {
 
                     long ping = -1;
 
@@ -668,14 +718,18 @@ public class MainActivity extends Activity {
 
                         Socket socket = new Socket();
 
-                        socket.connect(
-                                new InetSocketAddress(
-                                        server.ip,
-                                        server.port),
-                                2500);
+                        try {
+                            socket.connect(
+                                    new InetSocketAddress(
+                                            server.ip,
+                                            server.port),
+                                    2500);
 
-                        ping = System.currentTimeMillis() - start;
-                        socket.close();
+                            ping = System.currentTimeMillis() - start;
+
+                        } finally {
+                            socket.close();
+                        }
 
                     } catch (Exception ignored) {
                     }
@@ -711,5 +765,336 @@ public class MainActivity extends Activity {
         }
 
         executor.shutdown();
+    }
+
+    // Aýratyn serwer maglumat sahypasy
+    private void openServerDetails(VpnServer server) {
+
+        if (pingRunning) {
+            Toast.makeText(this,
+                    "Ilki umumy ping barlagyny tamamla",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        stopDetailPing();
+
+        selectedServer = server;
+        detailScreenOpen = true;
+        pingHistory.clear();
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(20, 15, 20, 15);
+        page.setBackgroundColor(BG);
+
+        TextView title = new TextView(this);
+        title.setText("SERVER DETAILS");
+        title.setTextColor(CYAN);
+        title.setTextSize(24);
+        title.setGravity(Gravity.CENTER);
+        title.setTypeface(null, 1);
+        title.setPadding(5, 15, 5, 20);
+        page.addView(title);
+
+        TextView country = makeDetailText(
+                safe(server.country) + " (" +
+                        safe(server.countryCode) + ")",
+                20, WHITE, true);
+        page.addView(country);
+
+        page.addView(makeDetailText(
+                "IP: " + safe(server.ip),
+                16, CYAN, true));
+
+        page.addView(makeDetailText(
+                "Hostname: " + safe(server.hostname),
+                14, WHITE, false));
+
+        page.addView(makeDetailText(
+                "Port: " + server.port,
+                15, WHITE, false));
+
+        page.addView(makeDetailText(
+                "Protocol: " + safe(server.protocol),
+                15, WHITE, false));
+
+        page.addView(makeDetailText(
+                String.format(Locale.US,
+                        "Speed: %.2f Mbps",
+                        server.speed / 1000000.0),
+                15, Color.GREEN, false));
+
+        page.addView(makeDetailText(
+                "Source Ping: " +
+                        (server.sourcePing >= 0
+                                ? server.sourcePing + " ms"
+                                : "Unknown"),
+                14, Color.LTGRAY, false));
+
+        TextView pingTitle = makeDetailText(
+                "CURRENT TCP PING",
+                16, CYAN, true);
+        pingTitle.setPadding(0, 25, 0, 5);
+        page.addView(pingTitle);
+
+        detailPing = new TextView(this);
+        detailPing.setText("Barlanýar...");
+        detailPing.setTextColor(Color.YELLOW);
+        detailPing.setTextSize(38);
+        detailPing.setGravity(Gravity.CENTER);
+        detailPing.setTypeface(null, 1);
+        detailPing.setPadding(5, 15, 5, 15);
+        page.addView(detailPing);
+
+        detailStatus = makeDetailText(
+                "Ping barlagy başlaýar...",
+                13, CYAN, false);
+        page.addView(detailStatus);
+
+        TextView historyTitle = makeDetailText(
+                "PING HISTORY",
+                16, CYAN, true);
+        historyTitle.setPadding(0, 20, 0, 5);
+        page.addView(historyTitle);
+
+        detailHistory = makeDetailText(
+                "Netijeler garaşylýar...",
+                14, WHITE, false);
+        page.addView(detailHistory);
+
+        View spacer = new View(this);
+        page.addView(spacer,
+                new LinearLayout.LayoutParams(
+                        1, 0, 1));
+
+        Button stopButton = makeButton("STOP PING");
+        stopButton.setTextSize(15);
+        stopButton.setBackgroundTintList(
+                ColorStateList.valueOf(
+                        Color.rgb(150, 35, 35)));
+
+        stopButton.setOnClickListener(v -> {
+            stopDetailPing();
+            detailStatus.setText("Ping barlagy duruzyldy");
+            detailPing.setText("STOP");
+            detailPing.setTextColor(Color.GRAY);
+        });
+
+        page.addView(stopButton,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button backButton = makeButton("YZA");
+        backButton.setTextSize(15);
+        backButton.setOnClickListener(v -> returnToList());
+
+        page.addView(backButton,
+                new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        setContentView(page);
+
+        startDetailPing();
+    }
+
+    private TextView makeDetailText(
+            String value, int size, int color, boolean bold) {
+
+        TextView text = new TextView(this);
+        text.setText(value);
+        text.setTextSize(size);
+        text.setTextColor(color);
+        text.setPadding(3, 5, 3, 5);
+
+        if (bold) {
+            text.setTypeface(null, 1);
+        }
+
+        return text;
+    }
+
+    private String safe(String value) {
+        return value == null ? "" : value;
+    }
+
+    // Her gezek öňki barlag gutarandan soň täzeden barlaýar
+    private void startDetailPing() {
+
+        if (!detailScreenOpen || selectedServer == null) {
+            return;
+        }
+
+        if (detailExecutor != null
+                && !detailExecutor.isShutdown()) {
+            detailExecutor.shutdownNow();
+        }
+
+        detailExecutor =
+                Executors.newSingleThreadExecutor();
+
+        detailStatus.setText("TCP ping barlagy dowam edýär...");
+
+        runDetailPing();
+    }
+
+    private void runDetailPing() {
+
+        if (!detailScreenOpen
+                || selectedServer == null
+                || detailExecutor == null
+                || detailExecutor.isShutdown()
+                || detailCheckRunning) {
+            return;
+        }
+
+        detailCheckRunning = true;
+
+        final VpnServer server = selectedServer;
+
+        detailExecutor.execute(() -> {
+
+            long ping = -1;
+
+            try {
+                long start = System.currentTimeMillis();
+
+                Socket socket = new Socket();
+
+                try {
+                    socket.connect(
+                            new InetSocketAddress(
+                                    server.ip,
+                                    server.port),
+                            2000);
+
+                    ping = System.currentTimeMillis() - start;
+
+                } finally {
+                    socket.close();
+                }
+
+            } catch (Exception ignored) {
+            }
+
+            final long result = ping;
+
+            runOnUiThread(() -> {
+
+                detailCheckRunning = false;
+
+                if (!detailScreenOpen
+                        || selectedServer != server
+                        || detailPing == null) {
+                    return;
+                }
+
+                String time = new SimpleDateFormat(
+                        "HH:mm:ss",
+                        Locale.getDefault()).format(new Date());
+
+                if (result >= 0) {
+
+                    server.setLocalTcpPing(result);
+
+                    detailPing.setText(result + " ms");
+                    detailPing.setTextColor(
+                            result < 100 ? Color.GREEN :
+                                    result < 250 ? Color.YELLOW :
+                                            Color.RED);
+
+                    detailStatus.setText(
+                            "Soňky barlag: " + time
+                                    + " | TCP jogap berdi");
+
+                    pingHistory.add(time + "  " + result + " ms");
+
+                } else {
+
+                    server.setLocalTcpPing(-1);
+
+                    detailPing.setText("FAILED");
+                    detailPing.setTextColor(Color.RED);
+
+                    detailStatus.setText(
+                            "Soňky barlag: " + time
+                                    + " | Jogap gelmedi");
+
+                    pingHistory.add(time + "  FAILED");
+                }
+
+                while (pingHistory.size() > 10) {
+                    pingHistory.remove(0);
+                }
+
+                StringBuilder history = new StringBuilder();
+
+                for (int i = pingHistory.size() - 1;
+                     i >= 0; i--) {
+
+                    history.append(pingHistory.get(i))
+                            .append("\n");
+                }
+
+                detailHistory.setText(history.toString());
+
+                adapter.notifyDataSetChanged();
+
+                // Indiki barlag 2 sekuntdan soň
+                if (detailScreenOpen
+                        && detailExecutor != null
+                        && !detailExecutor.isShutdown()) {
+
+                    detailHandler.postDelayed(
+                            () -> runDetailPing(), 2000);
+                }
+            });
+        });
+    }
+
+    private void stopDetailPing() {
+
+        detailHandler.removeCallbacksAndMessages(null);
+
+        if (detailExecutor != null) {
+            detailExecutor.shutdownNow();
+            detailExecutor = null;
+        }
+
+        detailCheckRunning = false;
+    }
+
+    private void returnToList() {
+
+        stopDetailPing();
+
+        detailScreenOpen = false;
+        selectedServer = null;
+
+        detailPing = null;
+        detailHistory = null;
+        detailStatus = null;
+
+        setContentView(root);
+
+        adapter.notifyDataSetChanged();
+    }
+
+    @Override
+    public void onBackPressed() {
+
+        if (detailScreenOpen) {
+            returnToList();
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopDetailPing();
+        super.onDestroy();
     }
 }
