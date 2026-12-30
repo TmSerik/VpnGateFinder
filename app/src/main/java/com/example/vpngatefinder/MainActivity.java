@@ -101,6 +101,14 @@ public class MainActivity extends Activity {
         info.setPadding(5, 2, 5, 5);
         root.addView(info);
 
+        TextView favoriteHelp = new TextView(this);
+        favoriteHelp.setText("Halanýanlara goşmak: serweriň üstünde uzak bas. Aýyrmak üçin ýene uzak bas.");
+        favoriteHelp.setTextColor(Color.rgb(255, 210, 80));
+        favoriteHelp.setTextSize(11);
+        favoriteHelp.setPadding(8, 5, 8, 7);
+        favoriteHelp.setBackgroundColor(PANEL);
+        root.addView(favoriteHelp);
+
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
 
@@ -276,21 +284,76 @@ public class MainActivity extends Activity {
                     Toast.makeText(this, "Takyk 2 ýa-da 3 serwer saýla", Toast.LENGTH_LONG).show();
                     return;
                 }
-                StringBuilder out = new StringBuilder();
-                for (VpnServer server : selected) {
-                    String ping = !server.localPingChecked ? "Barlanmady"
-                        : (server.localTcpPing < 0 ? "Elýeterli däl" : server.localTcpPing + " ms");
-                    out.append("🌍 ").append(server.country).append("\\n")
-                        .append(server.ip).append(":").append(server.port).append("\\n")
-                        .append("TCP ping: ").append(ping).append("\\n")
-                        .append(String.format(Locale.US, "Çeşme tizligi: %.2f Mbps", server.speed / 1000000.0))
-                        .append("\\nVPN ýagdaýy: ").append(server.vpnStatus).append("\\n\\n");
-                }
-                new android.app.AlertDialog.Builder(this).setTitle("Serwer deňeşdirmesi")
-                    .setMessage(out.toString()).setPositiveButton("Ýap", null).show();
+                showComparisonCards(selected);
             }).show();
     }
 
+    private void showComparisonCards(List<VpnServer> selected) {
+        long bestPing = Long.MAX_VALUE;
+        for (VpnServer server : selected) {
+            if (server.localPingChecked && server.localTcpPing >= 0) bestPing = Math.min(bestPing, server.localTcpPing);
+        }
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(12, 8, 12, 8);
+        content.setBackgroundColor(BG);
+        TextView intro = new TextView(this);
+        intro.setText("Saýlanan serwerleriň görkezijileri");
+        intro.setTextColor(CYAN);
+        intro.setTextSize(14);
+        intro.setPadding(4, 4, 4, 10);
+        content.addView(intro);
+        for (int i = 0; i < selected.size(); i++) {
+            VpnServer server = selected.get(i);
+            boolean best = server.localPingChecked && server.localTcpPing >= 0 && server.localTcpPing == bestPing;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(14, 12, 14, 12);
+            card.setBackgroundColor(PANEL);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = 10;
+            content.addView(card, params);
+            TextView heading = new TextView(this);
+            heading.setText((i + 1) + ". " + server.country + (best ? "   ★ IŇ PES PING" : ""));
+            heading.setTextColor(best ? Color.rgb(100, 255, 140) : CYAN);
+            heading.setTextSize(16);
+            heading.setTypeface(null, 1);
+            card.addView(heading);
+            TextView address = new TextView(this);
+            address.setText(server.ip + ":" + server.port + " • " + server.protocol);
+            address.setTextColor(WHITE);
+            address.setTextSize(12);
+            address.setPadding(0, 5, 0, 8);
+            card.addView(address);
+            String ping = !server.localPingChecked ? "Entek barlanmady" : (server.localTcpPing < 0 ? "Elýeterli däl" : server.localTcpPing + " ms");
+            addCompareRow(card, "TCP ping", ping, best);
+            addCompareRow(card, "Çeşme tizligi", String.format(Locale.US, "%.2f Mbps", server.speed / 1000000.0), false);
+            addCompareRow(card, "VPN ýagdaýy", server.vpnStatus == null ? "Näbelli" : server.vpnStatus, false);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        new android.app.AlertDialog.Builder(this).setTitle("SERWER DEŇEŞDIRMESI").setView(scroll).setPositiveButton("ÝAP", null).show();
+    }
+
+    private void addCompareRow(LinearLayout card, String label, String value, boolean highlight) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, 3, 0, 3);
+        TextView left = new TextView(this);
+        left.setText(label);
+        left.setTextColor(Color.LTGRAY);
+        left.setTextSize(12);
+        row.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView right = new TextView(this);
+        right.setText(value);
+        right.setTextColor(highlight ? Color.rgb(100, 255, 140) : WHITE);
+        right.setTextSize(12);
+        right.setTypeface(null, 1);
+        right.setGravity(Gravity.RIGHT);
+        row.addView(right);
+        card.addView(row);
+    }
     private boolean monitorRunning = false;
     private Handler monitorHandler = new Handler(Looper.getMainLooper());
     private ExecutorService monitorExecutor;
