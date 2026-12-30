@@ -127,6 +127,19 @@ public class MainActivity extends Activity {
 
         root.addView(buttons);
 
+        LinearLayout extraButtons = new LinearLayout(this);
+        extraButtons.setOrientation(LinearLayout.HORIZONTAL);
+        Button compareButton = makeButton("DEŇEŞDIR");
+        compareButton.setOnClickListener(v -> showCompareDialog());
+        Button speedButton = makeButton("TIZLIK TESTI");
+        speedButton.setOnClickListener(v -> runSpeedTest());
+        Button monitorButton = makeButton("MONITOR");
+        monitorButton.setOnClickListener(v -> toggleMonitor(monitorButton));
+        extraButtons.addView(compareButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        extraButtons.addView(speedButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        extraButtons.addView(monitorButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        root.addView(extraButtons);
+
         searchBox = new EditText(this);
         searchBox.setSingleLine(true);
         searchBox.setTextSize(14);
@@ -224,6 +237,122 @@ public class MainActivity extends Activity {
         updateCountrySpinner();
     }
 
+    private List<VpnServer> favorites() {
+        List<VpnServer> out = new ArrayList<>();
+        for (VpnServer s : servers) if (s.isFavorite) out.add(s);
+        return out;
+    }
+
+    private void showCompareDialog() {
+        List<VpnServer> fav = favorites();
+        if (fav.size() < 2) {
+            Toast.makeText(this, "Deňeşdirmek üçin azyndan 2 serweri ⭐ halanýanlara goş", Toast.LENGTH_LONG).show();
+            return;
+        }
+        StringBuilder out = new StringBuilder();
+        int count = 0;
+        for (VpnServer s : fav) {
+            if (count++ == 3) break;
+            String p = !s.localPingChecked ? "Barlanmady" : (s.localTcpPing < 0 ? "FAILED" : s.localTcpPing + " ms");
+            out.append(s.country).append("\n").append(s.ip).append(":").append(s.port)
+                .append("\nTCP ping: ").append(p)
+                .append(String.format(Locale.US, "\nÇeşme tizligi: %.2f Mbps", s.speed / 1000000.0))
+                .append("\nVPN: ").append(s.vpnStatus).append("\n\n");
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Halanýan serwerler")
+            .setMessage(out.toString()).setPositiveButton("Ýap", null).show();
+    }
+
+    private boolean monitorRunning = false;
+    private Handler monitorHandler = new Handler(Looper.getMainLooper());
+    private ExecutorService monitorExecutor;
+    private final Runnable monitorRunnable = () -> { if (monitorRunning) monitorFavorites(); };
+
+    private void toggleMonitor(Button button) {
+        if (monitorRunning) {
+            monitorRunning = false;
+            monitorHandler.removeCallbacks(monitorRunnable);
+            if (monitorExecutor != null) monitorExecutor.shutdownNow();
+            monitorExecutor = null;
+            button.setText("MONITOR");
+            status.setText("Awtomatik gözegçilik duruzyldy");
+            return;
+        }
+        if (favorites().isEmpty()) {
+            Toast.makeText(this, "Ilki TCP serwerleri ⭐ halanýanlara goş", Toast.LENGTH_LONG).show();
+            return;
+        }
+        monitorRunning = true;
+        monitorExecutor = Executors.newSingleThreadExecutor();
+        button.setText("MONITOR: ON");
+        monitorFavorites();
+    }
+
+    private void monitorFavorites() {
+        if (!monitorRunning || monitorExecutor == null || monitorExecutor.isShutdown()) return;
+        List<VpnServer> fav = favorites();
+        monitorExecutor.execute(() -> {
+            int done = 0;
+            for (VpnServer s : fav) {
+                if (!monitorRunning) break;
+                if (s.protocol == null || !s.protocol.toUpperCase(Locale.ROOT).startsWith("TCP") || s.port <= 0) continue;
+                long value = -1;
+                try {
+                    long start = System.currentTimeMillis();
+                    Socket socket = new Socket();
+                    try { socket.connect(new InetSocketAddress(s.ip, s.port), 1800); value = System.currentTimeMillis() - start; }
+                    finally { socket.close(); }
+                } catch (Exception ignored) { }
+                s.setLocalTcpPing(value);
+                done++;
+            }
+            final int checked = done;
+            runOnUiThread(() -> {
+                if (!monitorRunning) return;
+                adapter.notifyDataSetChanged();
+                status.setText("Monitor: " + checked + " serwer barlandy. Indiki barlag 30 sekuntdan soň.");
+                monitorHandler.postDelayed(monitorRunnable, 30000);
+            });
+        });
+    }
+
+    private void runSpeedTest() {
+        if (pingRunning || detailScreenOpen) {
+            Toast.makeText(this, "Ilki ping barlagyny tamamla", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        status.setText("Internet download tizligi ölçenýär...");
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        executor.execute(() -> {
+            double mbps = -1;
+            String error = null;
+            try {
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
+                    new java.net.URL("https://speed.cloudflare.com/__down?bytes=3000000").openConnection();
+                connection.setConnectTimeout(10000);
+                connection.setReadTimeout(15000);
+                long bytes = 0;
+                byte[] buffer = new byte[8192];
+                long start = System.nanoTime();
+                try (java.io.InputStream input = connection.getInputStream()) {
+                    int n;
+                    while ((n = input.read(buffer)) != -1) bytes += n;
+                } finally { connection.disconnect(); }
+                double seconds = Math.max(0.001, (System.nanoTime() - start) / 1000000000.0);
+                mbps = bytes * 8.0 / seconds / 1000000.0;
+            } catch (Exception e) { error = e.getMessage(); }
+            final double result = mbps;
+            final String problem = error;
+            runOnUiThread(() -> {
+                String message = result < 0 ? "Tizlik ölçelmedi: " + problem : String.format(Locale.US, "Download: %.2f Mbps", result);
+                status.setText(message);
+                new android.app.AlertDialog.Builder(this).setTitle("INTERNET TIZLIGI")
+                    .setMessage(message + "\nUpload ölçegi häzir goşulmady.")
+                    .setPositiveButton("Ýap", null).show();
+            });
+            executor.shutdown();
+        });
+    }
     private void addSpinner(
             LinearLayout parent, Spinner spinner) {
 
