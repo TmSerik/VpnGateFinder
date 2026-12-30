@@ -221,9 +221,9 @@ public class ServerAdapter extends BaseAdapter {
         layout.setBackgroundColor(BG);
 
         TextView title = makeText(
-                safe(server.country) + " (" +
+                (server.isFavorite ? "★ " : "") + safe(server.country) + " (" +
                 safe(server.countryCode) + ")",
-                17, WHITE, true);
+                17, server.isFavorite ? Color.YELLOW : WHITE, true);
 
         TextView ip = makeText(
                 "IP: " + safe(server.ip),
