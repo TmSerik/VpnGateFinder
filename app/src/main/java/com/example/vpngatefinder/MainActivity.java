@@ -249,18 +249,46 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Deňeşdirmek üçin azyndan 2 serweri ⭐ halanýanlara goş", Toast.LENGTH_LONG).show();
             return;
         }
-        StringBuilder out = new StringBuilder();
-        int count = 0;
-        for (VpnServer s : fav) {
-            if (count++ == 3) break;
-            String p = !s.localPingChecked ? "Barlanmady" : (s.localTcpPing < 0 ? "FAILED" : s.localTcpPing + " ms");
-            out.append(s.country).append("\n").append(s.ip).append(":").append(s.port)
-                .append("\nTCP ping: ").append(p)
-                .append(String.format(Locale.US, "\nÇeşme tizligi: %.2f Mbps", s.speed / 1000000.0))
-                .append("\nVPN: ").append(s.vpnStatus).append("\n\n");
+        String[] labels = new String[fav.size()];
+        boolean[] checked = new boolean[fav.size()];
+        for (int i = 0; i < fav.size(); i++) {
+            VpnServer server = fav.get(i);
+            labels[i] = server.country + " | " + server.ip + ":" + server.port;
         }
-        new android.app.AlertDialog.Builder(this).setTitle("Halanýan serwerler")
-            .setMessage(out.toString()).setPositiveButton("Ýap", null).show();
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("2 ýa-da 3 serwer saýla")
+            .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                if (isChecked) {
+                    int count = 0;
+                    for (boolean value : checked) if (value) count++;
+                    if (count > 3) {
+                        checked[which] = false;
+                        ((android.app.AlertDialog) dialog).getListView().setItemChecked(which, false);
+                        Toast.makeText(this, "Iň köp 3 serwer saýlap bolýar", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            })
+            .setNegativeButton("Yza", null)
+            .setPositiveButton("DEŇEŞDIR", (dialog, which) -> {
+                List<VpnServer> selected = new ArrayList<>();
+                for (int i = 0; i < checked.length; i++) if (checked[i]) selected.add(fav.get(i));
+                if (selected.size() < 2 || selected.size() > 3) {
+                    Toast.makeText(this, "Takyk 2 ýa-da 3 serwer saýla", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                StringBuilder out = new StringBuilder();
+                for (VpnServer server : selected) {
+                    String ping = !server.localPingChecked ? "Barlanmady"
+                        : (server.localTcpPing < 0 ? "Elýeterli däl" : server.localTcpPing + " ms");
+                    out.append("🌍 ").append(server.country).append("\\n")
+                        .append(server.ip).append(":").append(server.port).append("\\n")
+                        .append("TCP ping: ").append(ping).append("\\n")
+                        .append(String.format(Locale.US, "Çeşme tizligi: %.2f Mbps", server.speed / 1000000.0))
+                        .append("\\nVPN ýagdaýy: ").append(server.vpnStatus).append("\\n\\n");
+                }
+                new android.app.AlertDialog.Builder(this).setTitle("Serwer deňeşdirmesi")
+                    .setMessage(out.toString()).setPositiveButton("Ýap", null).show();
+            }).show();
     }
 
     private boolean monitorRunning = false;
@@ -321,16 +349,19 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Ilki ping barlagyny tamamla", Toast.LENGTH_SHORT).show();
             return;
         }
-        status.setText("Internet download tizligi ölçenýär...");
+        status.setText("Internet download we upload tizligi ölçenýär...");
         ExecutorService executor = Executors.newSingleThreadExecutor();
         executor.execute(() -> {
-            double mbps = -1;
-            String error = null;
+            double downloadMbps = -1;
+            double uploadMbps = -1;
+            String downloadError = null;
+            String uploadError = null;
+
             try {
                 java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
-                    new java.net.URL("https://speed.cloudflare.com/__down?bytes=3000000").openConnection();
-                connection.setConnectTimeout(10000);
-                connection.setReadTimeout(15000);
+                    new java.net.URL("https://speed.cloudflare.com/__down?bytes=5000000").openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
                 long bytes = 0;
                 byte[] buffer = new byte[8192];
                 long start = System.nanoTime();
@@ -339,20 +370,57 @@ public class MainActivity extends Activity {
                     while ((n = input.read(buffer)) != -1) bytes += n;
                 } finally { connection.disconnect(); }
                 double seconds = Math.max(0.001, (System.nanoTime() - start) / 1000000000.0);
-                mbps = bytes * 8.0 / seconds / 1000000.0;
-            } catch (Exception e) { error = e.getMessage(); }
-            final double result = mbps;
-            final String problem = error;
+                downloadMbps = bytes * 8.0 / seconds / 1000000.0;
+            } catch (Exception e) { downloadError = e.getMessage(); }
+
+            try {
+                byte[] data = new byte[2000000];
+                new java.util.Random().nextBytes(data);
+                java.net.HttpURLConnection connection = (java.net.HttpURLConnection)
+                    new java.net.URL("https://speed.cloudflare.com/__up").openConnection();
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(20000);
+                connection.setFixedLengthStreamingMode(data.length);
+                connection.setRequestProperty("Content-Type", "application/octet-stream");
+                long start = System.nanoTime();
+                try (java.io.OutputStream output = connection.getOutputStream()) {
+                    output.write(data);
+                    output.flush();
+                }
+                int response = connection.getResponseCode();
+                if (response >= 200 && response < 300) {
+                    try (java.io.InputStream input = connection.getInputStream()) {
+                        byte[] discard = new byte[1024];
+                        while (input.read(discard) != -1) { }
+                    }
+                    double seconds = Math.max(0.001, (System.nanoTime() - start) / 1000000000.0);
+                    uploadMbps = data.length * 8.0 / seconds / 1000000.0;
+                } else {
+                    uploadError = "HTTP " + response;
+                }
+                connection.disconnect();
+            } catch (Exception e) { uploadError = e.getMessage(); }
+
+            final double down = downloadMbps;
+            final double up = uploadMbps;
+            final String downProblem = downloadError;
+            final String upProblem = uploadError;
             runOnUiThread(() -> {
-                String message = result < 0 ? "Tizlik ölçelmedi: " + problem : String.format(Locale.US, "Download: %.2f Mbps", result);
-                status.setText(message);
+                String downText = down < 0 ? "Download: ölçelmedi (" + downProblem + ")"
+                    : String.format(Locale.US, "Download: %.2f Mbps", down);
+                String upText = up < 0 ? "Upload: ölçelmedi (" + upProblem + ")"
+                    : String.format(Locale.US, "Upload: %.2f Mbps", up);
+                String message = downText + "\\n" + upText;
+                status.setText("Tizlik testi tamamlandy");
                 new android.app.AlertDialog.Builder(this).setTitle("INTERNET TIZLIGI")
-                    .setMessage(message + "\nUpload ölçegi häzir goşulmady.")
-                    .setPositiveButton("Ýap", null).show();
+                    .setMessage(message).setPositiveButton("Ýap", null).show();
             });
             executor.shutdown();
         });
     }
+
     private void addSpinner(
             LinearLayout parent, Spinner spinner) {
 
@@ -1326,6 +1394,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         stopDetailPing();
+        monitorRunning = false;
+        monitorHandler.removeCallbacksAndMessages(null);
+        if (monitorExecutor != null) {
+            monitorExecutor.shutdownNow();
+            monitorExecutor = null;
+        }
         super.onDestroy();
     }
 }
