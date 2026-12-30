@@ -7,6 +7,7 @@ public class VpnServer {
     public int port;
     public String protocol;
     public String hostname;
+    public boolean isFavorite = false;
 
     public long speed;
     public long ping;
