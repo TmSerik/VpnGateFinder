@@ -849,81 +849,51 @@ public class MainActivity extends Activity {
 
     private void enrichUdpPorts(List<VpnServer> list) {
 
-        List<VpnServer> udpServers = new ArrayList<>();
+        // Käbir çeşme ýazgylarynda probe_targets porty boş bolup biler.
+        // TCP we UDP üçin porty OpenVPN config faýlyndan ätiýaçlyk usulda al.
+        List<VpnServer> missingPortServers = new ArrayList<>();
 
         for (VpnServer server : list) {
-
-            if (server.protocol != null
-                    && server.protocol.toLowerCase(Locale.ROOT)
-                    .startsWith("udp")
-                    && server.port <= 0
-                    && server.configPath != null
-                    && !server.configPath.isEmpty()) {
-
-                udpServers.add(server);
+            if (server.port <= 0 && server.configPath != null
+                    && !server.configPath.trim().isEmpty()) {
+                missingPortServers.add(server);
             }
         }
 
-        if (udpServers.isEmpty()) {
-            status.setText("UDP port gözlegi gerek däl");
+        if (missingPortServers.isEmpty()) {
+            status.setText("Port maglumatlary taýýar");
             return;
         }
 
         AtomicInteger completed = new AtomicInteger(0);
+        ExecutorService executor = Executors.newFixedThreadPool(8);
 
-        ExecutorService executor =
-                Executors.newFixedThreadPool(8);
-
-        for (VpnServer server : udpServers) {
-
+        for (VpnServer server : missingPortServers) {
             executor.execute(() -> {
-
                 try {
-                    String configJson =
-                            VpnGateApi.downloadConfig(
-                                    server.configPath);
+                    String configJson = VpnGateApi.downloadConfig(server.configPath);
+                    int port = VpnGateParser.parseConfigPort(configJson);
+                    String protocol = VpnGateParser.parseConfigProtocol(configJson);
 
-                    int port =
-                            VpnGateParser.parseConfigPort(
-                                    configJson);
-
-                    String protocol =
-                            VpnGateParser.parseConfigProtocol(
-                                    configJson);
-
-                    if (port > 0) {
-                        server.port = port;
-                    }
+                    if (port > 0) server.port = port;
 
                     if (protocol != null) {
-
-                        String p = protocol.toUpperCase(
-                                Locale.ROOT);
-
-                        if (p.startsWith("UDP")) {
-                            server.protocol = "UDP";
-                        } else if (p.startsWith("TCP")) {
-                            server.protocol = "TCP";
-                        }
+                        String p = protocol.toUpperCase(Locale.ROOT);
+                        if (p.startsWith("UDP")) server.protocol = "UDP";
+                        else if (p.startsWith("TCP")) server.protocol = "TCP";
                     }
-
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    android.util.Log.w("VPNGateFinder",
+                            "Port config yuklenmedi: " + server.ip, e);
                 }
 
                 int count = completed.incrementAndGet();
-
                 runOnUiThread(() -> {
-
                     adapter.notifyDataSetChanged();
-
-                    status.setText(
-                            "UDP port gözlegi: "
-                                    + count + " / "
-                                    + udpServers.size());
-
-                    if (count == udpServers.size()) {
-                        status.setText(
-                                "UDP port gözlegi tamamlandy");
+                    status.setText("Port dikeldilýär: " + count + " / "
+                            + missingPortServers.size());
+                    if (count == missingPortServers.size()) {
+                        status.setText("Port maglumatlary barlandy");
                     }
                 });
             });
@@ -931,7 +901,6 @@ public class MainActivity extends Activity {
 
         executor.shutdown();
     }
-
     // Umumy sanawdaky serwerleriň pingini barlamak
     private void checkPings() {
 
