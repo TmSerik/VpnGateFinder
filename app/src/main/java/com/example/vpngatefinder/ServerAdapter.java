@@ -155,15 +155,22 @@ public class ServerAdapter extends BaseAdapter {
 
         } else if (sortMode.equals("ping")) {
             Collections.sort(visibleServers, (a, b) -> {
-                long pingA = a.localPingChecked
-                        ? a.localTcpPing : a.sourcePing;
-                long pingB = b.localPingChecked
-                        ? b.localTcpPing : b.sourcePing;
+                // Ilki TCP jogap berenler, soň FAILED, iň soňunda NOT CHECKED.
+                int rankA = !a.localPingChecked ? 2
+                        : (a.localTcpPing >= 0 ? 0 : 1);
+                int rankB = !b.localPingChecked ? 2
+                        : (b.localTcpPing >= 0 ? 0 : 1);
+                if (rankA != rankB) return Integer.compare(rankA, rankB);
 
+                if (rankA == 0) {
+                    return Long.compare(a.localTcpPing, b.localTcpPing);
+                }
+                // FAILED we NOT CHECKED toparlarynyň içinde çeşme pingini tertiple.
+                long pingA = a.sourcePing;
+                long pingB = b.sourcePing;
                 if (pingA < 0 && pingB < 0) return 0;
                 if (pingA < 0) return 1;
                 if (pingB < 0) return -1;
-
                 return Long.compare(pingA, pingB);
             });
 
