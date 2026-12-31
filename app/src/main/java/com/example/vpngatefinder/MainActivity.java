@@ -23,6 +23,8 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -806,11 +808,20 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
 
             try {
-                String data =
-                        VpnGateApi.downloadPoolServers();
+                // Esasy sanaw Pool JSON-den, goşmaça serwerler resmi CSV-den alynýar.
+                String poolData = VpnGateApi.downloadPoolServers();
+                List<VpnServer> result = VpnGateParser.parsePool(poolData);
 
-                List<VpnServer> result =
-                        VpnGateParser.parsePool(data);
+                int csvAdded = 0;
+                try {
+                    String csvData = VpnGateApi.downloadServers();
+                    List<VpnServer> csvServers = VpnGateParser.parse(csvData);
+                    csvAdded = mergeCsvServers(result, csvServers);
+                } catch (Exception csvError) {
+                    android.util.Log.w("VPNGateFinder",
+                            "Official CSV source unavailable; Pool list kept", csvError);
+                }
+                final int addedFromCsv = csvAdded;
 
                 runOnUiThread(() -> {
 
@@ -822,7 +833,7 @@ public class MainActivity extends Activity {
 
                     info.setText(
                             "Serwer sany: " + servers.size()
-                                    + " | VPN Gate Pool"
+                                    + " | Pool JSON + Official CSV"
                                     + "\nTäzelenen: "
                                     + new SimpleDateFormat(
                                     "dd.MM.yyyy HH:mm:ss",
@@ -830,7 +841,7 @@ public class MainActivity extends Activity {
                                     .format(new Date()));
 
                     status.setText(
-                            "Sanaw alyndy: " + servers.size());
+                            "Sanaw alyndy: " + servers.size() + " | CSV goşmaça: " + addedFromCsv);
 
                     enrichUdpPorts(servers);
                 });
@@ -847,6 +858,34 @@ public class MainActivity extends Activity {
         });
     }
 
+    // JSON we resmi CSV sanawlaryny IP boýunça birleşdirýär, gaýtalanmalary goşmaýar.
+    private int mergeCsvServers(List<VpnServer> pool, List<VpnServer> csv) {
+        Map<String, VpnServer> byIp = new HashMap<>();
+        Set<String> keys = new HashSet<>();
+        for (VpnServer server : pool) {
+            byIp.put(server.ip, server);
+            keys.add(server.ip + ":" + server.port + ":" + server.protocol);
+        }
+        int added = 0;
+        for (VpnServer fromCsv : csv) {
+            VpnServer existing = byIp.get(fromCsv.ip);
+            if (existing != null) {
+                if (existing.port <= 0 && fromCsv.port > 0) existing.port = fromCsv.port;
+                if ((existing.protocol == null || existing.protocol.isEmpty())
+                        && fromCsv.protocol != null) existing.protocol = fromCsv.protocol;
+                if ((existing.hostname == null || existing.hostname.isEmpty())
+                        && fromCsv.hostname != null) existing.hostname = fromCsv.hostname;
+                continue;
+            }
+            String key = fromCsv.ip + ":" + fromCsv.port + ":" + fromCsv.protocol;
+            if (keys.add(key)) {
+                pool.add(fromCsv);
+                byIp.put(fromCsv.ip, fromCsv);
+                added++;
+            }
+        }
+        return added;
+    }
     private void enrichUdpPorts(List<VpnServer> list) {
 
         // Käbir çeşme ýazgylarynda probe_targets porty boş bolup biler.
