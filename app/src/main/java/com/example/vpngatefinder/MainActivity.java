@@ -958,6 +958,9 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // Ping barlagy wagtynda netijeleri janly tertiple.
+        adapter.sortByPing();
+
         final List<VpnServer> checkingServers =
                 adapter.getVisibleServers();
 
@@ -1019,7 +1022,8 @@ public class MainActivity extends Activity {
 
                 runOnUiThread(() -> {
 
-                    adapter.notifyDataSetChanged();
+                    // Her serweriň netijesi gelende jogap berenleri derrew ýokary çykar.
+                    adapter.sortByPing();
 
                     status.setText(
                             "Ping barlagy: "
