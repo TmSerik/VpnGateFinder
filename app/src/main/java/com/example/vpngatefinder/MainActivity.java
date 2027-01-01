@@ -1022,8 +1022,12 @@ public class MainActivity extends Activity {
 
                 runOnUiThread(() -> {
 
-                    // Her serweriň netijesi gelende jogap berenleri derrew ýokary çykar.
-                    adapter.sortByPing();
+                    // UI-ni agyrlaşdyrmazlyk üçin sanawy ilkinji jogapdan soň
+                    // we her 20 netijeden bir gezek täzeden tertiple.
+                    if (count == 1 || count % 20 == 0
+                            || count == checkingServers.size()) {
+                        adapter.sortByPing();
+                    }
 
                     status.setText(
                             "Ping barlagy: "
