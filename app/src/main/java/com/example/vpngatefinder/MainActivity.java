@@ -18,6 +18,12 @@ import android.text.Editable;
 import android.text.TextWatcher;
 
 import java.net.InetSocketAddress;
+import java.io.File;
+import java.io.FileWriter;
+import java.io.PrintWriter;
+import java.io.BufferedReader;
+import java.io.FileReader;
+import java.io.IOException;
 import java.net.Socket;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -77,7 +83,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         preferences = getSharedPreferences("vpn_gate_finder", MODE_PRIVATE);
+        installCrashLogger();
         buildInterface();
+        root.post(() -> showPreviousCrashIfAny());
     }
 
     private void buildInterface() {
@@ -145,9 +153,12 @@ public class MainActivity extends Activity {
         speedButton.setOnClickListener(v -> runSpeedTest());
         Button monitorButton = makeButton("MONITOR");
         monitorButton.setOnClickListener(v -> toggleMonitor(monitorButton));
+        Button crashButton = makeButton("CRASH LOG");
+        crashButton.setOnClickListener(v -> showCrashLog());
         extraButtons.addView(compareButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         extraButtons.addView(speedButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         extraButtons.addView(monitorButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        extraButtons.addView(crashButton, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(extraButtons);
 
         searchBox = new EditText(this);
@@ -245,6 +256,81 @@ public class MainActivity extends Activity {
 
         setupFilters();
         updateCountrySpinner();
+    }
+
+    // Programma garaşylmadyk Java ýalňyşlygy bilen ýapylsa, sebäbini ýazga al.
+    private File getCrashLogFile() {
+        return new File(getFilesDir(), "vpn_gate_finder_crash.txt");
+    }
+
+    private void installCrashLogger() {
+        final Thread.UncaughtExceptionHandler previous =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try (PrintWriter writer = new PrintWriter(
+                    new FileWriter(getCrashLogFile(), false))) {
+                writer.println("VPN Gate Finder crash log");
+                writer.println("Time: " + new Date());
+                writer.println("Thread: " + thread.getName());
+                error.printStackTrace(writer);
+                writer.flush();
+            } catch (Exception ignored) {
+            }
+            if (previous != null) previous.uncaughtException(thread, error);
+        });
+    }
+
+    private String readCrashLog() {
+        File file = getCrashLogFile();
+        if (!file.exists()) return "";
+        StringBuilder result = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                result.append(line).append("\\n");
+                if (result.length() > 18000) {
+                    result.append("... log truncated ...");
+                    break;
+                }
+            }
+        } catch (IOException e) {
+            return "Log faýly okalmady: " + e.getMessage();
+        }
+        return result.toString();
+    }
+
+    private void showPreviousCrashIfAny() {
+        String log = readCrashLog();
+        if (log.isEmpty()) return;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Öňki ýapylmanyň Crash Log-y")
+                .setMessage("Öňki gezek programma ýapylanda ýalňyşlyk ýazga alyndy. CRASH LOG düwmesinden hem görüp bilersiň.")
+                .setPositiveButton("GÖRKEZ", (dialog, which) -> showCrashLog())
+                .setNegativeButton("ÝAP", null)
+                .show();
+    }
+
+    private void showCrashLog() {
+        String log = readCrashLog();
+        if (log.isEmpty()) log = "Entäk crash log ýok.\n\nBellik: Android programmany ýalňyşlyk döretmän zor bilen ýapsa, bu usul sebäbini ýazga alyp bilmez.";
+        final String content = log;
+        ScrollView scroll = new ScrollView(this);
+        TextView text = new TextView(this);
+        text.setText(content);
+        text.setTextColor(WHITE);
+        text.setTextSize(12);
+        text.setPadding(12, 12, 12, 12);
+        scroll.addView(text);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("CRASH LOG")
+                .setView(scroll)
+                .setPositiveButton("ÝAP", null)
+                .setNeutralButton("LOG-Y ARASSALA", (dialog, which) -> {
+                    File file = getCrashLogFile();
+                    if (file.exists()) file.delete();
+                    Toast.makeText(this, "Crash log arassalandy", Toast.LENGTH_SHORT).show();
+                })
+                .show();
     }
 
     private List<VpnServer> favorites() {
